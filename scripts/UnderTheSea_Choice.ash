@@ -148,7 +148,7 @@ void main(int whichchoice, string page) {
             } else {
                 int [int] healer = {0:3, 1:2, 2:1}; stashboxCheck(healer);
             }
-            break;  // healer:   3→1→2
+            break;  // healer:   3→2→1
 
         // ── Mer-kin school ────────────────────────────────────────────────
         case 396:
@@ -179,8 +179,7 @@ void main(int whichchoice, string page) {
             break;
 
         // ── Daily Dungeon ─────────────────────────────────────────────────
-        // The guide's walk only; elsewhere mafia's own settings answer these.
-        // Chests are left shut, which costs no turn and skips no chamber.
+        // Guide route only, with chests left shut. Elsewhere mafia's own settings answer these.
         case 690:
         case 691:
             if (guideRoute())

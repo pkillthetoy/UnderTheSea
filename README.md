@@ -5,7 +5,7 @@
 
 ## Hard requirements
 
-- **KoLmafia r29057 or newer.**
+- **KoLmafia r29464 or newer.**
 - **A softcore run.** Hardcore isn't supported and stops at the start.
 - **`autoSatisfyWithNPCs = true`** in mafia's preferences.
 - **Aftercore mode (running the sea outside the path):** The script prompts for which boss to fight.
@@ -14,6 +14,8 @@
   ascending. 
 - **A Congressional Medal of Insanity** 
 - **3 Familiars** Grouper Groupie, Glover, Foul Ball
+
+An account with no Monodent of the Sea takes the low IOTM route automatically on the 11,037 Leagues path. The Monodent and Medal above are for the main route.
 
 Fishy comes from pulls, so `autoBuyPriceLimit` has to cover them: Aldebaran sardines, or Centauri fish wine, fish sauce and the cheaper sources in their place. A run that can't reach enough Fishy stops before its first pull and lists the prices.
 
@@ -26,7 +28,7 @@ A run that needs a clover from the hermit also needs `autoSatisfyWithCoinmasters
 | `UnderTheSea` | Runs the full loop. |
 | `UnderTheSea sim` | Prints which IOTMs, skills, familiars and pulls you have. Spends nothing. |
 | `UnderTheSea postloop` | Runs only the postloop steps, each gated by its own preference. |
-| `UnderTheSea -keepfam` | Locks in the current familar, making this a 100% famililar run. Some basic checks are done to make sure the familiar doesn't attack, else we can't defeat Yog-Urt. |
+| `UnderTheSea -keepfam` | Locks in the current familar, making this a 100% famililar run. Some basic checks are done to make sure the familiar doesn't attack, else we can't defeat Yog-Urt. Not available on the low IOTM route. |
 
 Preferences, set once in the gCLI; all default to off:
 

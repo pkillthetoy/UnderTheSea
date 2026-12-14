@@ -1,4 +1,4 @@
-since r29402;
+since r29464;
 import <seedfinder/seedfinder.ash>;
 // ─── GLOBALS ──────────────────────────────────────────────────────────────────   
     int pearlsDoneToday;
@@ -120,9 +120,8 @@ import <seedfinder/seedfinder.ash>;
     }
 
 // Account states
-    // The IOTM route runs on the Monodent's gear and skills. Without it the
-    // run follows the low IOTM guide route, which takes precedence over the other tiers.
-    // 1 or 0 once computed, cached for the script run.
+    // 1 without a Monodent, which takes the low IOTM guide route ahead of the other tiers, else 0.
+    // -1 until computed, then cached for the script run.
     int lowIOTMKnown = -1;
     boolean lowIOTM() {
         if (lowIOTMKnown < 0) {
@@ -1913,9 +1912,14 @@ int veinRow4Mask;
         return answers;
     }
 
+    // Seeds for the dreadscroll hunt. Off the guide route, empty while seedfinderSafe() is false.
+    SeedData[int] dreadSeeds() {
+        return guideRoute() ? find_seeds() : knownSeeds();
+    }
+
     // seedfinder's dreadscroll answers, one entry per seed.
     string [int] dreadSeedAnswers() {
-        SeedData[int] seeds = find_seeds();
+        SeedData[int] seeds = dreadSeeds();
         string [int] list;
         foreach idx, data in seeds
             list[count(list)] = seedAnswers(data);
@@ -2015,7 +2019,7 @@ int veinRow4Mask;
             set_property("dreadScroll" + x, char_at(clues, x - 1));
         string tried = get_property("_utsDreadTriedSeeds");
         string rejected = get_property("dreadScrollGuesses") + "," + dreadAscList(get_property("utsDreadRejected"), my_ascensions());
-        SeedData[int] seeds = find_seeds();
+        SeedData[int] seeds = dreadSeeds();
         string [int] fits;
         int [string] seedOf;
         foreach idx, data in seeds {
@@ -2237,6 +2241,9 @@ int veinRow4Mask;
 
 // Something about cheatsheetsand peridot
 int zoneTarget(location loc) {
+    // The guide route hunts the Trench's diving belle for the comb jelly.
+    if (loc == $location[The Marinara Trench] && guideRoute() && item_amount($item[comb jelly]) == 0)
+        return 762;
     if (loc == $location[mer-kin elementary school] && cheatsheetsNeeded())
         return 852;   // Mer-kin monitor
     if (wantedMonster contains loc)
@@ -2546,7 +2553,7 @@ boolean stillWanted(item it) {
         break;
     case $item[Mer-kin knucklebone]:
         // The guide route reads one for dreadscroll clue 4.
-        return guideRoute() && item_amount($item[Mer-kin knucklebone]) == 0 && dreadClueWanted(dreadSeedAnswers(), 4);
+        return guideRoute() && item_amount($item[Mer-kin knucklebone]) == 0 && seedfinderSafe() && dreadClueWanted(dreadSeedAnswers(), 4);
     case $item[Mer-kin digpick]:
         // Only the low IOTM route mines the teflon ore with a dropped digpick.
         return guideRoute() && available_amount($item[Mer-kin digpick]) == 0
@@ -2557,7 +2564,7 @@ boolean stillWanted(item it) {
         if (guideRoute())
             return get_property("corralUnlocked") == "true"
                 && healscrollSurplus(item_amount($item[Mer-kin healscroll]) + 1, get_property("yogUrtDefeated") == "true",
-                    dreadClueWanted(dreadSeedAnswers(), 2)) == 0;
+                    seedfinderSafe() && dreadClueWanted(dreadSeedAnswers(), 2)) == 0;
         // One held covers the next use, and healers keep dropping them.
         return item_amount($item[Mer-kin healscroll]) == 0;
     case $item[Mer-kin lipstick]:
@@ -3195,13 +3202,16 @@ void sourceEnhance() {
 // UnderTheSea.ash and UnderTheSeaCCS.ash can share a single helper module.
 
 void cargoPocket() {
-    if (available_amount($item[Cargo Cultist Shorts]) == 0 || get_property("_cargoPocketEmptied") == "true")
+    if (guideRoute() && (available_amount($item[Cargo Cultist Shorts]) == 0 || get_property("_cargoPocketEmptied") == "true"))
         return;
     // Comma-delimited match so a pocket number cannot match inside another.
     if (contains_text("," + get_property("cargoPocketsEmptied") + ",", ",494,"))
         return;
     step("Cargo shorts: opening pocket 494");
-    if (!cli_execute("cargo pick 494"))
+    // Off the guide route the pocket is only described, not picked.
+    if (!guideRoute())
+        cli_execute("cargo pocket 494");
+    else if (!cli_execute("cargo pick 494"))
         print("Couldn't pick pocket 494 of the " + $item[Cargo Cultist Shorts] + ".", "red");
 }
 
@@ -5048,8 +5058,7 @@ void freeRunFallback(string page_text) {
 }
 
 // ─── LOW IOTM CHECKLIST ───────────────────────────────────────────────────────
-// The low IOTM guide's perms and pulls. A line is met by owning any one of
-// its entries, or `need` of them for a skill line.
+// The guide's perms and pulls. One owned entry meets a line, or `need` of them for a skill line.
 record guideSkill {
     boolean [skill] any;
     int need;
@@ -5736,9 +5745,8 @@ void eatPastaAndSardines() {
         print("Low IOTM diet: couldn't eat the " + $item[Aldebaran sardines] + ".", "red");
 }
 
-// Guide diet: legendary pasta, Aldebaran sardines at double Fishy, then
-// Centauri fish wine and the astral pilsners under Ode. What can't happen now
-// waits for the Fishy and zero adventure steps in post_adv().
+// Guide diet: legendary pasta, sardines at double Fishy, then fish wine and astral pilsners under Ode.
+// What can't happen now waits for the Fishy and zero adventure steps in post_adv().
 void lowIOTMDiet() {
     if (!fishyFoodsAllowed())
         print("Low IOTM diet: below level 4, so the " + $item[Aldebaran sardines] + ", "

@@ -617,10 +617,14 @@ string DropsItems;
 
 // ─── INITIALIZATION ───────────────────────────────────────────────────────────
     void initialization() {
-        if (get_revision() < 29057)
-            abort("Please update mafia to newer than 29057");
+        if (get_revision() < 29464)
+            abort("Please update mafia to r29464 or newer");
         if (my_path().id == 55 && in_hardcore())
             abort("UnderTheSea only supports softcore runs.");
+        if (lockFamiliar && guideRoute())
+            abort("-keepfam and -100fam don't work on the low IOTM route, which switches familiars for the Colosseum and Shub-Jigguwatt. Rerun without the flag.");
+        if (my_path().id == 55 && !guideRoute() && available_amount($item[monodent of the sea]) == 0)
+            abort("You own a Monodent of the Sea but it isn't on hand. Take it out of its package, Hagnk's, the closet or the display case, then rerun.");
         // A screech rundown that aborted mid-loop leaves this set, and a stuck
         // "true" reduces the whole CCS to cleanUp(); in-run zones need the
         // full consult.
@@ -679,7 +683,9 @@ string DropsItems;
                     if (available_amount(it) == 0 && loungeHas("photobooth.gif") && !cli_execute("photobooth item " + it))
                         print("Couldn't borrow the " + it + " from the photo booth.", "red");
             } finally {
-                visit_url("showclan.php?whichclan="+clan+"&action=joinclan&confirm=on");
+                // The guide route uses this clan's lounge later; main() returns to the home clan.
+                if (!guideRoute())
+                    visit_url("showclan.php?whichclan="+clan+"&action=joinclan&confirm=on");
             }
         }
         // The props only buy three free kills, so a run without them is a run
@@ -852,9 +858,6 @@ string DropsItems;
                     if (it == $item[sea lasso] && (lowShiny() == true || (have_familiar($familiar[Sword of S Words]) && count_summons() >= 3)))
                         continue;
                     if (storage_amount(it) == 0){
-                        // The low IOTM route has other Colosseum lanterns.
-                        if (it == $item[Congressional Medal of Insanity] && guideRoute())
-                            continue;
                         if (it == $item[Congressional Medal of Insanity])
                             abort("Get yer own CMOI, ya filthy animal!");
                         buy_using_storage(it);
@@ -3466,7 +3469,8 @@ string DropsItems;
                             break;
                         int left = dreadAnswersLeft();
                         // A guess at 1 to 3 answers left, otherwise one only past 15 clue turns.
-                        if (dreadGuessWorthIt(left) || clueTurns >= 15) {
+                        // With no answer to guess from, the clue turns go on.
+                        if (left > 0 && (dreadGuessWorthIt(left) || clueTurns >= 15)) {
                             if (!dreadFallbackGuess(clueTurns + " clue turns and " + left + " different answers left"))
                                 print("No dreadscroll seed guess; the clue check below decides.", "red");
                             break;
