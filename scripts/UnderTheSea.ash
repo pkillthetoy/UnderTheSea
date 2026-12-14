@@ -304,34 +304,18 @@ string DropsItems;
                     if (item_amount($item[fishy pipe]) == 0)
                         cli_execute("pull fishy pipe");
                     use($item[fishy pipe]);
-                } else if (highShiny() || lowShiny() && !pulledToday($item[Aldebaran sardines])){
-                    item cheap_pasta;
-                    int lowest_value = 999999999;
-                    foreach it, value in pasta_prices {
-                        if (value < lowest_value) {
-                            lowest_value = value;
-                            cheap_pasta = it;
-                        }
-                    }
-                    if (pullSequence(cheap_pasta))
-                        eat(cheap_pasta);
-                    if (pullSequence($item[Aldebaran sardines]))
-                        eat($item[Aldebaran sardines]);
-                } else if (!pulledToday($item[fish sauce]) && !pulledToday($item[cuppa Gill tea]) && pulls_remaining() > reservedPulls()) {
-                    int fishSauceCost = mall_price($item[fish sauce]) + valueOfSpleen();
-                    if (fishSauceCost <= mall_price($item[cuppa Gill tea])){
-                        if (pullSequence($item[fish sauce]))
-                            chew($item[fish sauce]);
-                    } else {
-                        if (pullSequence($item[cuppa Gill tea]))
-                            use($item[cuppa Gill tea]);
-                    }
+                } else if (((highShiny() || lowShiny()) && eatSardines()) || heldFishy()) {
                 } else {
-                    retrieve_item($item[white rice]);
-                    eatSushi();
+                    int fishSauceCost = mall_price($item[fish sauce]) + valueOfSpleen();
+                    item cheapest = fishSauceCost <= mall_price($item[cuppa Gill tea]) ? $item[fish sauce] : $item[cuppa Gill tea];
+                    if (!pulledToday($item[fish sauce]) && !pulledToday($item[cuppa Gill tea]) && pulls_remaining() > reservedPulls()
+                        && fishyPullOpen(cheapest) && pullSequence(cheapest) && !useFishy(cheapest))
+                        print("The " + cheapest + " gave no Fishy.", "red");
+                    if (have_effect($effect[fishy]) == 0 && fullness_limit() - my_fullness() >= 2 && retrieve_item($item[white rice]))
+                        eatSushi();
                 }
-                if (have_effect($effect[fishy]) == 0)
-                    abort("acquire fishy failed");
+                if (have_effect($effect[fishy]) == 0 && !lastFishy())
+                    abort("Out of Fishy with nothing left to give it. " + fishyReport());
             }
         } else if (my_path().id == 0){
             if (item_amount($item[sea lasso]) == 0)
@@ -677,6 +661,7 @@ string DropsItems;
                 }
             }
 
+            secureFishy();
             step("initialization: storage pulls");
             // Storage pulls for sea gear
             foreach it in $items[mer-kin sneakmask, sea lasso, shark jumper,
