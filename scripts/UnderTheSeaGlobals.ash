@@ -4070,13 +4070,147 @@ boolean guidePullOne(item it) {
     return true;
 }
 
-// The guide's pulls in its priority order, once per ascension.
+// One pull of Fishy and its turns, best first after the sardines and wine.
+record fishySource {
+    item it;
+    int turns;
+};
+
+fishySource [int] guideFishySources = {
+    new fishySource($item[Aldebaran sardines], 60),
+    new fishySource($item[Centauri fish wine], 60),
+    new fishySource($item[fish sauce], 30),
+    new fishySource($item[cuppa Gill tea], 30),
+    new fishySource($item[fish juice box], 20),
+    new fishySource($item[shoo-fish pie], 20),
+    new fishySource($item[sea jelly], 10),
+};
+
+// Fishy wanted from pulls, and the least a run starts with. Lutz and the old man's crate add about 50 later.
+int guideFishyGoal = 180;
+int guideFishyFloor = 120;
+
+// The sardines count double behind a legendary pasta.
+int fishyTurns(int turns, boolean sardines, boolean pasta) {
+    return sardines && pasta ? turns * 2 : turns;
+}
+
+// Storage meat one pull takes.
+int guidePullCost(item it) {
+    return storage_amount(it) > 0 ? 0 : mall_price(it);
+}
+
+// Not pulled today, and in Hagnk's or for sale within autoBuyPriceLimit and the meat in storage.
+boolean guidePullOpen(item it) {
+    int price = guidePullCost(it);
+    return !pulledToday(it) && (storage_amount(it) > 0
+        || (price > 0 && price <= to_int(get_property("autoBuyPriceLimit")) && price <= my_storage_meat()));
+}
+
+// The pasta line of guidePulls.
+guidePull guidePastaLine() {
+    foreach num, gp in guidePulls
+        if (gp.any contains $item[Tubetto Gelatto])
+            return gp;
+    return new guidePull();
+}
+
+boolean guidePastaHeld() {
+    foreach it in guidePastaLine().any
+        if (item_amount(it) > 0)
+            return true;
+    return to_int(get_property("legendaryNoodlesStomach")) > 0;
+}
+
+// Turns of Fishy running and held, plus what today's pulls can still add when reach is true.
+int guideFishy(boolean reach) {
+    boolean pasta = guidePastaHeld();
+    int pulls = reach ? pulls_remaining() : 0;
+    int meat = my_storage_meat();
+    int turns = have_effect($effect[Fishy]);
+    foreach num, fs in guideFishySources {
+        boolean sardines = fs.it == $item[Aldebaran sardines];
+        if (item_amount(fs.it) == 0) {
+            if (pulls < 1 || !guidePullOpen(fs.it) || guidePullCost(fs.it) > meat)
+                continue;
+            pulls -= 1;
+            meat -= guidePullCost(fs.it);
+        }
+        if (sardines && !pasta && pulls > 0) {
+            int cheapest = -1;
+            foreach it in guidePastaLine().any
+                if (guidePullOpen(it) && (cheapest < 0 || guidePullCost(it) < cheapest))
+                    cheapest = guidePullCost(it);
+            if (cheapest >= 0 && cheapest <= meat) {
+                pasta = true;
+                pulls -= 1;
+                meat -= cheapest;
+            }
+        }
+        turns += fishyTurns(fs.turns, sardines, pasta);
+    }
+    return turns;
+}
+
+// What each Fishy source is and why it can't be had, for the stop message.
+string guideFishyReport() {
+    string out;
+    foreach num, fs in guideFishySources {
+        string state;
+        if (item_amount(fs.it) > 0)
+            state = "held";
+        else if (pulledToday(fs.it))
+            state = "pulled today";
+        else if (storage_amount(fs.it) > 0)
+            state = "in Hagnk's";
+        else if (mall_price(fs.it) <= 0)
+            state = "not for sale";
+        else
+            state = mall_price(fs.it) + " meat"
+                + (mall_price(fs.it) > to_int(get_property("autoBuyPriceLimit")) ? ", over the limit" : "");
+        out += (out == "" ? "" : "; ") + fs.it + " (" + fs.turns + " turns): " + state;
+    }
+    return out + ". autoBuyPriceLimit is " + get_property("autoBuyPriceLimit") + ", storage holds " + my_storage_meat()
+        + " meat, " + pulls_remaining() + " pulls left.";
+}
+
+// Pulls Fishy before anything else, and stops the run when the day can't reach guideFishyFloor.
+void guideFishyPulls() {
+    string fix = " Raise autoBuyPriceLimit, put more meat in Hagnk's, or pull Fishy by hand, then rerun. ";
+    if (guideFishy(true) < guideFishyFloor)
+        abort("Today's pulls reach " + guideFishy(true) + " turns of Fishy and the run needs " + guideFishyFloor
+            + ", so no other pulls were made." + fix + guideFishyReport());
+    item sardines = $item[Aldebaran sardines];
+    if (item_amount(sardines) > 0 || guidePullOne(sardines)) {
+        item pasta = guidePastaHeld() ? $item[none] : guidePullChoice(guidePastaLine());
+        if (pasta != $item[none] && !guidePullOne(pasta))
+            print("Low IOTM pulls: no legendary pasta to double the " + sardines + ".", "red");
+    }
+    foreach num, fs in guideFishySources {
+        if (guideFishy(false) >= guideFishyGoal)
+            break;
+        if (item_amount(fs.it) == 0 && guidePullOpen(fs.it) && !guidePullOne(fs.it))
+            print("Low IOTM pulls: no " + fs.it + " for Fishy.", "red");
+    }
+    if (guideFishy(false) < guideFishyFloor)
+        abort("Only " + guideFishy(false) + " turns of Fishy were secured and the run needs " + guideFishyFloor
+            + ", so the other pulls were not made." + fix + guideFishyReport());
+    print("Low IOTM pulls: " + guideFishy(false) + " turns of Fishy secured, " + guideFishyGoal + " wanted.",
+        guideFishy(false) < guideFishyGoal ? "red" : "blue");
+}
+
+// The guide's pulls in its priority order, once per ascension. Fishy comes first.
 void lowIOTMPulls() {
     if (lowIOTMBreakfastDone())
         return;
     step("low IOTM pulls: " + pulls_remaining() + " left");
+    guideFishyPulls();
     foreach num, gp in guidePulls {
         if (guidePullOnDemand(gp))
+            continue;
+        // guideFishyPulls() settled these.
+        if ((gp.any contains $item[Aldebaran sardines]) || (gp.any contains $item[Centauri fish wine])
+            || (gp.any contains $item[Tubetto Gelatto]))
             continue;
         item it = guidePullChoice(gp);
         boolean pulling = it != $item[none] && pulls_remaining() != 0;
@@ -4707,8 +4841,34 @@ boolean guideSushi(int room) {
     return my_fullness() > full;
 }
 
+// Organ room for a Fishy source, and the level it needs.
+boolean guideFishyRoom(item it) {
+    return my_level() >= it.levelreq && fullness_limit() - my_fullness() >= it.fullness
+        && inebriety_limit() - my_inebriety() >= it.inebriety && spleen_limit() - my_spleen_use() >= it.spleen;
+}
+
+// Eats, drinks, chews or uses one held Fishy source. True when Fishy went up.
+boolean useGuideFishy(item it) {
+    if (!guideFishyRoom(it))
+        return false;
+    int before = have_effect($effect[Fishy]);
+    boolean used;
+    if (it.fullness > 0)
+        used = eatsilent(1, it);
+    else if (it.inebriety > 0) {
+        odeUp();
+        used = drinksilent(1, it);
+    } else if (it.spleen > 0)
+        used = chew(1, it);
+    else
+        used = use(1, it);
+    if (!used)
+        print("Couldn't use the " + it + " for Fishy.", "red");
+    return have_effect($effect[Fishy]) > before;
+}
+
 // Fishy on the low IOTM route: guide consumables still on hand, then sushi
-// from the old man's crate of fish meat. No fish sauce pulls and no clovers.
+// from the old man's crate of fish meat. No clovers.
 void lowIOTMFishy() {
     eatPastaAndSardines();
     if (have_effect($effect[Fishy]) > 0)
@@ -4719,27 +4879,30 @@ void lowIOTMFishy() {
         if (drink(1, $item[Centauri fish wine]))
             return;
     }
+    foreach num, fs in guideFishySources
+        if (item_amount(fs.it) > 0 && useGuideFishy(fs.it))
+            return;
     if (!guideSushi(fullness_limit() - my_fullness()) && fishMeatHeld() != $item[none]
         && fullness_limit() - my_fullness() < 2)
         print("No stomach room for a nigiri.", "red");
 }
 
 // Fishy from a pull when nothing held gives it: Aldebaran sardines, eaten after a held legendary pasta,
-// else Centauri fish wine. Each pull is one per item per day and capped at autoBuyPriceLimit.
+// else the first other source with organ room. One pull per item per day, capped at autoBuyPriceLimit.
 boolean lowIOTMFishyPull() {
     if (have_effect($effect[Fishy]) > 0)
         return true;
     if (!fishyFoodsAllowed())
         return false;
     item sardines = $item[Aldebaran sardines];
-    item wine = $item[Centauri fish wine];
     if (fullness_limit() - my_fullness() >= sardines.fullness && guidePullOne(sardines))
         eatPastaAndSardines();
-    if (have_effect($effect[Fishy]) == 0 && inebriety_limit() - my_inebriety() >= wine.inebriety
-        && guidePullOne(wine)) {
-        odeUp();
-        if (!drink(1, wine))
-            print("Couldn't drink the " + wine + ".", "red");
+    foreach num, fs in guideFishySources {
+        if (have_effect($effect[Fishy]) > 0)
+            break;
+        if (fs.it != sardines && guideFishyRoom(fs.it) && guidePullOpen(fs.it) && guidePullOne(fs.it)
+            && !useGuideFishy(fs.it))
+            print("The " + fs.it + " gave no Fishy.", "red");
     }
     return have_effect($effect[Fishy]) > 0;
 }

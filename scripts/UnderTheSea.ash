@@ -376,11 +376,10 @@ string DropsItems = maximize("Drops Items",false) ? "Drops Items, sea" : "item d
                         && get_property("_skateBuff1") == "false" && !cli_execute("skate lutz"))
                         print("Couldn't get Fishy from Lutz, the Ice Skate.", "red");
                     if (have_effect($effect[fishy]) == 0 && !lowIOTMFishyPull())
-                        abort("No Fishy and nothing left to give it. No " + $item[Aldebaran sardines] + " or "
-                            + $item[Centauri fish wine] + " held or pullable: one of each a day, " + pulls_remaining()
-                            + " pulls left, autoBuyPriceLimit " + get_property("autoBuyPriceLimit") + ", "
-                            + (fullness_limit() - my_fullness()) + " fullness and " + (inebriety_limit() - my_inebriety())
-                            + " inebriety free. The old man's " + $item[crate of fish meat] + " is "
+                        abort("No Fishy and nothing left to give it. " + guideFishyReport() + " "
+                            + (fullness_limit() - my_fullness()) + " fullness, " + (inebriety_limit() - my_inebriety())
+                            + " inebriety and " + (spleen_limit() - my_spleen_use()) + " spleen free. The old man's "
+                            + $item[crate of fish meat] + " is "
                             + (get_property("questS01OldGuy") == "finished" ? "used up" : "not claimed, see the message above")
                             + ". Get Fishy by hand, then rerun.");
                 } else if (highShiny() || lowShiny() && !pulledToday($item[Aldebaran sardines])){
