@@ -15,7 +15,7 @@
 - **A Congressional Medal of Insanity** 
 - **3 Familiars** Grouper Groupie, Glover, Foul Ball
 
-An account with no Monodent of the Sea takes the low IOTM route automatically on the 11,037 Leagues path. The Monodent and Medal above are for the main route.
+An account with no Monodent of the Sea takes the low IOTM route automatically on the 11,037 Leagues path. The Monodent, Codpiece and Glover above are for the main route. The Medal is optional on the low IOTM route, as one of its Colosseum lanterns.
 
 Fishy comes from pulls, so `autoBuyPriceLimit` has to cover them: Aldebaran sardines, or Centauri fish wine, fish sauce and the cheaper sources in their place. A run that can't reach enough Fishy stops before its first pull and lists the prices.
 
