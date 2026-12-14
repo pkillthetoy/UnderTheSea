@@ -21,19 +21,6 @@ boolean skillOffered(string page_text, skill sk) {
     return dropdownLists(page_text, sk) == 1;
 }
 
-// Douse Foe comes with the Flash Liquidizer worn. The dropdown decides when the page has one.
-boolean douseFoeOffered(string page_text) {
-    int listed = dropdownLists(page_text, $skill[Douse Foe]);
-    if (listed >= 0)
-        return listed == 1;
-    return have_equipped($item[Flash Liquidizer Ultra Dousing Accessory]);
-}
-
-// Douse again while the fight is live before round 25, a use is left with no success yet, and the last cast moved the round.
-boolean douseAgain(int round, int lastRound, int uses, boolean success) {
-    return round > 0 && round < 25 && round != lastRound && uses < 3 && !success;
-}
-
 // A gladiator move from the dropdown, else its moves-known property with its weapon wielded.
 // Mafia's own have_skill() swaps Blade Roller and Blade Runner.
 boolean gladiatorMoveOffered(string page_text, skill sk) {
@@ -127,27 +114,6 @@ string colosseumSpellAction(boolean boss, boolean neutral, int bustLeft, boolean
     return spellNow ? "spell" : "run";
 }
 
-// Off the guide route a champion takes the spell while it can still be hurt, a one-cast kill even at low HP.
-// Live neutrality or no MP for a spell runs, as do low HP and a live bust with no pass castable.
-string championAction(boolean neutral, int bustLeft, boolean passNow, boolean hpLow, boolean spellNow, boolean oneShot) {
-    if (neutral || !spellNow)
-        return "run";
-    if (bustLeft > 0)
-        return passNow && !hpLow ? "pass" : "run";
-    return oneShot || !hpLow ? "spell" : "run";
-}
-
-// The reason championAction() ran.
-string championRunWhy(boolean neutral, int bustLeft, boolean hpLow, boolean spellNow) {
-    if (neutral)
-        return "his neutrality held every hit to 1 damage";
-    if (!spellNow)
-        return "there was no MP for a spell";
-    if (hpLow)
-        return "HP ran low";
-    return "his bust would reflect the spell and no pass skill was castable";
-}
-
 // Attempt a free kill using available skills/items.
 // Pass drop=true to skip items that interfere with item drops.
 void free_kill(string ptext, boolean drop) {
@@ -158,14 +124,15 @@ void free_kill(string ptext, boolean drop) {
         return;
     if (highShiny()){
         if (contains_text(ptext, "Darts: Aim for the Bullseye")
-            && my_location() != $location[mer-kin colosseum])
-            while (current_round() > 0 && get_property("_dartsLeft").to_int() > 0) {
-                int dartRound = current_round();
-                buffer dart = use_skill($skill[Darts: Aim for the Bullseye]);
-                if (current_round() == dartRound)
-                    break;
+            && my_location() != $location[mer-kin colosseum]) {
+            // A refused cast leaves the round where it was.
+            int lastRound;
+            while (current_round() > lastRound && get_property("_dartsLeft").to_int() > 0) {
+                lastRound = current_round();
+                use_skill($skill[Darts: Aim for the Bullseye]);
             }
-        if (contains_text(ptext, "Spit jurassic acid")
+        }
+        if (current_round() > 0 && contains_text(ptext, "Spit jurassic acid")
             && my_location() != $location[mer-kin colosseum])
                 use_skill($skill[Spit jurassic acid]);
         return;
@@ -178,6 +145,11 @@ void free_kill(string ptext, boolean drop) {
     foreach freeskill in $skills[Spit jurassic acid, Assert your Authority,
         Club 'Em Back in Time, Darts: Aim for the Bullseye,
         BCZ: Sweat Bullets, Chest X-Ray, Shattering Punch, Gingerbread Mob Hit] {
+        if (current_round() == 0)
+            return;
+        // Assert your Authority kills for meat only, no items.
+        if (freeskill == $skill[Assert your Authority] && drop)
+            continue;
         if (my_location() == $location[mer-kin colosseum]
             && freeskill != $skill[Club 'Em Back in Time])
             continue;
@@ -197,6 +169,7 @@ void free_kill(string ptext, boolean drop) {
     }
 
     foreach freecombat in $items[shadow brick, groveling gravel] {
+        if (current_round() == 0) return;
         if (item_amount(freecombat) == 0) continue;
         if (freecombat == $item[groveling gravel] && drop) continue;
         if (freecombat == $item[shadow brick] && to_int(get_property("_shadowBricksUsed")) == 13) continue;
@@ -221,6 +194,9 @@ int parasolCap() {
 // Attempt a free run using available skills/items.
 // Pass banish=true to allow banishing skills/items.
 void free_run_any(string ptext, boolean banish) {
+    // Don't free run against an already free monster
+    if (free_monster(last_monster()))
+        return;
     if (get_property("_curveballMonster") == last_monster()
         && to_int(get_property("_curveballFightsLeft")) > 0)
         return;
@@ -229,7 +205,7 @@ void free_run_any(string ptext, boolean banish) {
     if (have_equipped($item[greatest american pants]) && (to_int(get_property("_navelRunaways")) < 3 || (to_int(get_property("_navelRunaways")) < 10 && highShiny())))
         runaway();
     if (current_round() == 0) return;
-    if (my_familiar() == $familiar[Pair of Stomping Boots] && round((familiar_weight($familiar[Pair of Stomping Boots]) + weight_adjustment()/5)) > get_property("_banderRunaways").to_int())
+    if (my_familiar() == $familiar[Pair of Stomping Boots] && bootsRunaways() > get_property("_banderRunaways").to_int())
         runaway();
 
     foreach freeskill in $skills[spring away, Bowl a Curveball, creepy grin, Throw Latte on Opponent, Release the Boots, Feel Hatred, snokebomb] {
@@ -277,6 +253,22 @@ void free_run(string ptext, boolean banish) {
     free_run_any(ptext, banish);
 }
 
+// Throws a shadow brick before the gym's legacy kill when allocLiveBrickReady() allows.
+void gymBrickFirst(string ptext) {
+    if (!allocLiveBrickReady(ptext))
+        return;
+    print("Free fight: shadow brick on the " + last_monster() + ".", "gray");
+    buffer thrown = throw_item($item[shadow brick]);
+}
+
+// Casts Gingerbread Mob Hit on a McTwisted monster when allocLiveMobHitReady() allows.
+void mcTwistMobHit(string ptext) {
+    if (!allocLiveMobHitReady())
+        return;
+    print("Free fight: Gingerbread Mob Hit on the McTwisted " + last_monster() + ".", "gray");
+    buffer hit = use_skill($skill[Gingerbread Mob Hit]);
+}
+
 // Refracted Gaze needs the blood cubic zirconia worn and Mysticality past the next cast's cost.
 boolean gazeAffordable(boolean worn, boolean nctoc, int subMys, int cost) {
     return worn && !nctoc && subMys - 40000 > cost;
@@ -286,6 +278,32 @@ boolean gazeAffordable(boolean worn, boolean nctoc, int subMys, int cost) {
 boolean bcz_gaze_ready() {
     return gazeAffordable(have_equipped($item[blood cubic zirconia]), get_property("NCtoC") == "true",
         my_basestat($stat[submysticality]), BCZcost("RefractedGazeCasts"));
+}
+
+// Ends a live free fight: Saucestorm while affordable, attacks while HP is safe,
+// then a non-banishing run. Aborts if the fight is still live after that.
+void finishFreeFight() {
+    while (current_round() > 0 && have_skill($skill[saucestorm])
+        && my_mp() >= mp_cost($skill[saucestorm])) {
+        int round = current_round();
+        use_skill($skill[saucestorm]);
+        if (round == current_round())
+            break;
+    }
+    int stuck = 0;
+    while (current_round() > 0 && my_hp() > expected_damage() && stuck < 3) {
+        int round = current_round();
+        attack();
+        stuck = current_round() == round ? stuck + 1 : 0;
+    }
+    if (current_round() > 0)
+        free_run_any(to_string(visit_url("fight.php")), false);
+    for i from 1 to 3 {
+        if (current_round() > 0 && my_hp() > expected_damage())
+            runaway();
+    }
+    if (current_round() > 0)
+        abort("Could not finish or escape " + last_monster() + ". Finish the fight by hand.");
 }
 
 void attackCleanUp() {
@@ -399,32 +417,6 @@ boolean guideKill() {
     return current_round() == 0;
 }
 
-// Ends a live free fight: Saucestorm while affordable, attacks while HP is safe,
-// then a non-banishing run. Aborts if the fight is still live after that.
-void finishFreeFight() {
-    while (current_round() > 0 && have_skill($skill[saucestorm])
-        && my_mp() >= mp_cost($skill[saucestorm])) {
-        int round = current_round();
-        use_skill($skill[saucestorm]);
-        if (round == current_round())
-            break;
-    }
-    int stuck = 0;
-    while (current_round() > 0 && my_hp() > expected_damage() && stuck < 3) {
-        int round = current_round();
-        attack();
-        stuck = current_round() == round ? stuck + 1 : 0;
-    }
-    if (current_round() > 0)
-        free_run_any(to_string(visit_url("fight.php")), false);
-    for i from 1 to 3 {
-        if (current_round() > 0 && my_hp() > expected_damage())
-            runaway();
-    }
-    if (current_round() > 0)
-        abort("Could not finish or escape " + last_monster() + ". Finish the fight by hand.");
-}
-
 // Finish off the enemy with saucegeyser, guarded against infinite loops.
 // A free fight left live at low MP goes to finishFreeFight.
 void cleanUp() {
@@ -457,6 +449,7 @@ void cleanUp() {
         if (my_mp() < sauceStopMP)
             break;
     }
+    // Out of MP with a free fight still live: finish it without a banish.
     if (current_round() > 0 && free_monster(last_monster()))
         finishFreeFight();
 }
@@ -533,81 +526,6 @@ void colosseumCombatFight(string page_text) {
             if (stuck >= 3)
                 abort("The fight against " + last_monster() + " in the Mer-kin Colosseum isn't moving on. Finish it by hand, then rerun.");
         }
-    }
-}
-
-// Runs from a champion without a banish, then stops the run with the reason. The Saucegeyser estimate goes in
-// _utsChampionRanEst for championCheck().
-void championRetreat(string page_text, string why, int hit) {
-    set_property("_utsChampionRanEst", hit);
-    free_run_any(page_text, false);
-    for i from 1 to 3 {
-        if (current_round() > 0) {
-            buffer ran = runaway();
-        }
-    }
-    why += current_round() > 0 ? " Running away failed, so finish the fight by hand." : "";
-    print(why, "red");
-    abort(why);
-}
-
-// The guide's spell route fight, and a champion's off the guide route. The spell casts from round 1 through any wind-up.
-// A live bust lasts 10 rounds from its twirl, a live neutrality the rest of the fight, and a runner wind-up hits for half max HP.
-// Off the guide route a champion one Saucegeyser can't kill is run from before the first cast.
-void colosseumSpellFight(string page_text, boolean guide) {
-    string seen = page_text;
-    int bustEnds;
-    boolean neutral;
-    int stuck;
-    int actions;
-    boolean opened;
-    int hit = !guide && have_skill($skill[Saucegeyser]) ? sorceressSpellHit() : 0;
-    if (hit > 0 && !championOneCast(monster_hp(), hit))
-        championRetreat(page_text, last_monster() + " has " + monster_hp() + " HP and Saucegeyser's low roll in this gear is about "
-            + hit + ", so one cast can't kill him before his specials stop the damage. Raise spell damage or Mysticality, then rerun.", hit);
-    while (current_round() > 0) {
-        if (actions >= 40)
-            abort("40 actions against " + last_monster() + " in the Mer-kin Colosseum and the fight goes on. Finish it by hand, then rerun.");
-        actions += 1;
-        if (contains_text(seen, "twirling his blade around himself"))
-            bustEnds = current_round() + 10;
-        if (contains_text(seen, "glowing eerily"))
-            neutral = true;
-        int bustLeft = max(0, bustEnds - current_round());
-        boolean geyser = have_skill($skill[Saucegeyser]);
-        boolean storm = have_skill($skill[Saucestorm]);
-        skill route = guide ? colosseumSpell() : $skill[none];
-        skill spell = championSpell(route, my_mp(), geyser, storm);
-        skill pass = colosseumPassSkill();
-        boolean passNow = pass != $skill[none] && my_mp() >= mp_cost(pass);
-        boolean passPlan = pass != $skill[none]
-            && championSpell(route, my_mp() - mp_cost(pass) * bustLeft, geyser, storm) != $skill[none];
-        boolean hpLow = colosseumHpLow(my_hp(), my_maxhp(), expected_damage(),
-            contains_text(seen, "If you were a <b>runner</b>"));
-        boolean oneShot = hit > 0 && spell == $skill[Saucegeyser] && championOneCast(monster_hp(), hit);
-        string act = guide ? colosseumSpellAction(last_monster().boss, neutral, bustLeft, passNow, passPlan, current_round(),
-            hpLow, spell != $skill[none]) : championAction(neutral, bustLeft, passNow, hpLow, spell != $skill[none], oneShot);
-        if (!guide && act == "run")
-            championRetreat(seen, "Ran from " + last_monster() + " because " + championRunWhy(neutral, bustLeft, hpLow, spell != $skill[none])
-                + ". Raise spell damage, Mysticality, MP or HP, then rerun.", hit);
-        int round = current_round();
-        if (act == "spell")
-            seen = to_string(use_skill(spell));
-        else if (act == "pass")
-            seen = to_string(use_skill(pass));
-        else if (act == "attack")
-            seen = to_string(attack());
-        else
-            seen = to_string(runaway());
-        // A champion's opening cast that moved the round without killing records the estimate for championCheck().
-        if (hit > 0 && !opened && act == "spell") {
-            opened = true;
-            if (current_round() > round)
-                set_property("_utsChampionRanEst", hit);
-        }
-        stuck = current_round() == round ? stuck + 1 : 0;
-        if (stuck >= 3)
-            abort("The " + act + " against " + last_monster() + " in the Mer-kin Colosseum isn't moving the fight on. Finish it by hand, then rerun.");
     }
 }
 
@@ -926,14 +844,22 @@ void main(int round, monster mob, string page_text) {
         yogUrtFight();
         return;
     }
-    // Off the guide route a Colosseum champion takes the spell as its first action, ahead of any opener.
-    if (!guideRoute() && my_location() == $location[Mer-kin Colosseum] && last_monster().boss) {
-        colosseumSpellFight(page_text, false);
-        return;
+    // With the ball worn and no unthrown waffle, a banished Corral native gets a non-banishing run.
+    if (current_round() > 0 && my_location() == $location[The Coral Corral]
+        && have_equipped($item[miniature crystal ball])
+        && $monsters[sea cow, sea cowboy, Mer-kin rustler] contains last_monster()
+        && is_banished(last_monster())
+        && !(item_amount($item[waffle]) > 0
+            && !contains_text(get_property("_lastCombatActions"), "it11311"))) {
+        free_run_any(page_text, false);
+        if (current_round() == 0)
+            return;
     }
-
-    duplicateMonster(last_monster(), page_text);
-
+    
+    plantAcorn(page_text);
+    acornBanish(page_text);
+    if (current_round() == 0)
+        return;
     if (diverForce(last_monster(), page_text))
         return;
 
@@ -968,7 +894,7 @@ void main(int round, monster mob, string page_text) {
         else
             throw_item(bangA());
     }
-    if (!guideRoute() && (highShiny() || !have_item($item[closed-circuit pay phone])) && item_amount($item[sea lasso]) > 5 && my_location().environment == "underwater" && to_int(get_property("lassoTrainingCount")) < 6)
+    if (!guideRoute() && (highShiny() || available_amount($item[closed-circuit pay phone]) == 0) && item_amount($item[sea lasso]) > 5 && my_location().environment == "underwater" && to_int(get_property("lassoTrainingCount")) < 6)
         throw_item($item[sea lasso]);
     // A copied diver surfaces in whichever zone the route is adventuring in,
     // and that zone's logic transforms or re-rolls whatever it is handed,
@@ -1011,10 +937,15 @@ void main(int round, monster mob, string page_text) {
                 free_run(page_text, false);
                 if (have_equipped($item[greatest american pants]) || have_equipped(($item[navel ring of navel gazing])))
                     runaway( );
+                if (current_round() > 0)
+                    use_if_have_skill(page_text, $skill[Reflex Hammer]);
             }
-            use_if_have_skill(page_text, $skill[Sea *dent: Talk to Some Fish]);
+            // Some fish isn't a free monster, so talking to a free one costs the turn.
+            if (!free_monster(last_monster()))
+                use_if_have_skill(page_text, $skill[Sea *dent: Talk to Some Fish]);
             use_if_have_skill(page_text, $skill[Prepare to reanimate your Foe]);
             darts();
+            freeRunFallback(page_text);
             cleanUp();
             break;
 
@@ -1038,12 +969,14 @@ void main(int round, monster mob, string page_text) {
                     throw_item($item[Septapus summoning charm]);
                 use_if_have_skill(page_text, $skill[swoop like a bat]);
                 use_if_have_skill(page_text, $skill[Perpetrate Mild Evil]);
-                if (douseFoeOffered(page_text)) {
-                    int douseRound = -1;
-                    while (douseAgain(current_round(), douseRound, to_int(get_property("_douseFoeUses")),
-                        get_property("_douseFoeSuccess") != "false")) {
-                        douseRound = current_round();
-                        buffer doused = use_skill($skill[Douse Foe]);
+                // Douse Foe exists only while the Liquidizer is worn. A refused cast leaves the round where it was.
+                if (have_equipped($item[Flash Liquidizer Ultra Dousing Accessory])) {
+                    int lastRound;
+                    while (current_round() > lastRound && to_int(get_property("_douseFoeUses")) < 3
+                        && get_property("_douseFoeSuccess") == "false"
+                        && current_round() < 25) {
+                        lastRound = current_round();
+                        use_skill($skill[douse foe]);
                     }
                 }
             }
@@ -1058,7 +991,7 @@ void main(int round, monster mob, string page_text) {
         case $location[an octopus's garden]:
             if (guideBanish(page_text))
                 return;
-            if (have_effect($effect[Citizen of a Zone]) == 0 && my_familiar() == $familiar[patriotic eagle])
+            if (have_effect($effect[Citizen of a Zone]) == 0 && my_familiar() == $familiar[patriotic eagle] && !highShiny())
                 use_skill($skill[%fn, let's pledge allegiance to a Zone]);
             if (last_monster() == $monster[neptune flytrap]) {
                 if (have_effect($effect[Everything Looks Red, White and Blue]) == 0 && my_familiar() == $familiar[patriotic eagle])
@@ -1081,6 +1014,7 @@ void main(int round, monster mob, string page_text) {
                         use_skill($skill[Sea *dent: Talk to Some Fish]);
                 } else {
                     free_run(page_text, true);
+                    freeRunFallback(page_text);
                 }
             }
             cleanUp();
@@ -1180,6 +1114,7 @@ void main(int round, monster mob, string page_text) {
                 use_if_have_skill(page_text, $skill[Sea *dent: Talk to Some Fish]);
                 darts();
                 free_run(page_text, true);
+                freeRunFallback(page_text);
                 cleanUp();
             } else {
                 free_kill(page_text, true);
@@ -1205,10 +1140,36 @@ void main(int round, monster mob, string page_text) {
             break;
 
         case $location[The Mer-Kin Outpost]:
-            if (my_path().id == 0 && to_int(get_property("lassoTrainingCount")) < 20)
+            if (to_int(get_property("lassoTrainingCount")) < 20
+                && (my_path().id == 0 || (have_equipped($item[sea cowboy hat])
+                    && have_equipped($item[sea chaps]) && item_amount($item[sea lasso]) > 0)))
                 throw_item($item[sea lasso]);
             if (guideBanish(page_text))
                 return;
+            // While its cowbell and leather are needed, a sea cow skips Talk to Some Fish and item-less kills.
+            // A live golem Back-Up chain takes the cow instead.
+            boolean golemChain = get_property("_monsterHabitatsFightsLeft") == "0"
+                && to_int(get_property("_monsterHabitatsRecalled")) >= 2
+                && to_int(get_property("_backUpUses")) < 7
+                && get_property("lastCopyableMonster") == "Black Crayon Golem"
+                && have_equipped($item[backup camera])
+                && ($location[The Mer-Kin Outpost].turns_spent < 24
+                    || get_property("merkinLockkeyMonster") != "");
+            if (last_monster() == $monster[sea cow] && seaCowNeeded() && !golemChain) {
+                free_kill(page_text, true);
+                cleanUp();
+                break;
+            }
+            // An Acorndion fight has no Monodent, so it skips the Sea *dent branches below.
+            if (acornPlantFight() && last_monster() != $monster[time cop]
+                && last_monster() != $monster[black crayon golem]) {
+                if (last_monster() == $monster[Mer-kin burglar] || last_monster() == $monster[Mer-kin raider])
+                    free_run(page_text, false);
+                free_kill(page_text, last_monster() == $monster[mer-kin healer]
+                    && item_amount($item[mer-kin prayerbeads]) < 2);
+                cleanUp();
+                break;
+            }
             if (last_monster() == $monster[time cop]) {
                 darts();
                 cleanUp();
@@ -1241,7 +1202,7 @@ void main(int round, monster mob, string page_text) {
                     use_skill($skill[Back-Up to your Last Enemy]);
                     run_combat();
                 }
-                if (my_familiar() != $familiar[sword of s words] && (highShiny() || !have_item($item[closed-circuit pay phone]) || lowShiny()) && available_amount($item[pristine fish scale]) < 6 && !free_monster(last_monster())){
+                if (my_familiar() != $familiar[sword of s words] && (highShiny() || available_amount($item[closed-circuit pay phone]) == 0 || lowShiny()) && available_amount($item[pristine fish scale]) < 6 && !free_monster(last_monster())){
                     if (skillOffered(page_text, $skill[Sea *dent: Talk to Some Fish]))
                         use_skill($skill[Sea *dent: Talk to Some Fish]);
                     free_kill(page_text,true);
@@ -1262,7 +1223,7 @@ void main(int round, monster mob, string page_text) {
                     cleanUp();
                 } else if (last_monster() == $monster[Mer-kin burglar]
                     || last_monster() == $monster[Mer-kin raider]) {
-                    if ((highShiny() || !have_item($item[closed-circuit pay phone])) && my_familiar() == $familiar[sword of s words] && !banishUsedAtYourLocation("Sea *dent"))
+                    if ((highShiny() || available_amount($item[closed-circuit pay phone]) == 0) && my_familiar() == $familiar[sword of s words] && !banishUsedAtYourLocation("Sea *dent"))
                         if (skillOffered(page_text, $skill[sea *dent: throw a lightning bolt]))
                             use_skill($skill[sea *dent: throw a lightning bolt]);
                     free_run(page_text, true);
@@ -1272,7 +1233,7 @@ void main(int round, monster mob, string page_text) {
                 cleanUp();
             } else {
                 // turns_spent >= 24 and no lockkey monster
-                if (my_familiar() != $familiar[sword of s words] && (highShiny() || !have_item($item[closed-circuit pay phone]) || lowShiny()) && available_amount($item[pristine fish scale]) < 6 && !free_monster(last_monster())){
+                if (my_familiar() != $familiar[sword of s words] && (highShiny() || available_amount($item[closed-circuit pay phone]) == 0 || lowShiny()) && available_amount($item[pristine fish scale]) < 6 && !free_monster(last_monster())){
                     if (skillOffered(page_text, $skill[Sea *dent: Talk to Some Fish]))
                         use_skill($skill[Sea *dent: Talk to Some Fish]);
                     free_kill(page_text,true);
@@ -1295,13 +1256,12 @@ void main(int round, monster mob, string page_text) {
 
         case $location[cyberzone 1]:
             if (last_monster() == $monster[eye in the darkness] || last_monster() == $monster[slithering thing]) {
-                int rockRound = -1;
-                while (current_round() > 0 && current_round() != rockRound) {
-                    rockRound = current_round();
-                    buffer rock = use_skill($skill[Throw Cyber Rock]);
+                // A refused cast leaves the round where it was.
+                int lastRound;
+                while (current_round() > lastRound) {
+                    lastRound = current_round();
+                    use_skill($skill[Throw Cyber Rock]);
                 }
-                if (current_round() > 0)
-                    abort("Throw Cyber Rock isn't moving the fight against " + last_monster() + " on. Finish it by hand, then rerun.");
             } else {
                 use_if_have_skill(page_text, $skill[Sea *dent: Throw a Lightning Bolt]);
             }
@@ -1332,6 +1292,7 @@ void main(int round, monster mob, string page_text) {
                     use_skill($skill[Back-Up to your Last Enemy]);
                     use_skill($skill[BCZ: Refracted Gaze]);
                     use_skill($skill[Do an epic McTwist!]);
+                    mcTwistMobHit(page_text);
                     free_kill(page_text, true);
                     cleanUp();
                 } else {
@@ -1357,13 +1318,22 @@ void main(int round, monster mob, string page_text) {
                             abort("Software glitch failed");
                         }
                     }
+                    mcTwistMobHit(page_text);
                     free_kill(page_text, true);
                     cleanUp();
                 }
             } else if (item_amount($item[sea cowbell]) >= 3 && item_amount($item[sea lasso]) > 0 && to_int(get_property("lassoTrainingCount")) == 20) {
                 if (last_monster().phylum == $phylum[plant])
                     use_skill($skill[Tear Away your Pants!]);
-                if (get_property("seahorseName") == "") {
+                // A banished native gets the unthrown waffle first and never a second banish.
+                boolean nativeBanished = $monsters[sea cow, sea cowboy, Mer-kin rustler] contains last_monster()
+                    && is_banished(last_monster());
+                if (nativeBanished && current_round() > 0 && item_amount($item[waffle]) > 0
+                    && !contains_text(get_property("_lastCombatActions"), "it11311")) {
+                    throw_item($item[waffle]);
+                    run_combat();
+                }
+                if (get_property("seahorseName") == "" && !nativeBanished) {
                     if ((!contains_text(get_property("banishedMonsters"), "sea cow:")
                         && !contains_text(get_property("banishedMonsters"), "sea cowboy"))
                         || (!contains_text(get_property("banishedMonsters"), "Mer-kin rustler")
@@ -1439,7 +1409,7 @@ void main(int round, monster mob, string page_text) {
             break;
 
         case $location[The Caliginous Abyss]:
-            if ((highShiny() || !have_item($item[closed-circuit pay phone])) && item_amount($item[sea lasso]) > 1 && to_int(get_property("lassoTrainingCount")) < 20 && have_equipped($item[sea cowboy hat]))
+            if ((highShiny() || available_amount($item[closed-circuit pay phone]) == 0) && item_amount($item[sea lasso]) > 1 && to_int(get_property("lassoTrainingCount")) < 20 && have_equipped($item[sea cowboy hat]))
                 throw_item($item[sea lasso]);
             if (guideBanish(page_text))
                 return;
@@ -1570,11 +1540,8 @@ void main(int round, monster mob, string page_text) {
                     use_skill($skill[Back-Up to your Last Enemy]);
                     use_skill($skill[BCZ: Refracted Gaze]);
                 } else {
-                    if (bcz_gaze_ready() && (item_amount($item[mer-kin killscroll]) == 0 || item_amount($item[mer-kin healscroll]) == 0 || item_amount($item[mer-kin worktea]) == 0 || item_amount($item[mer-kin knucklebone]) == 0)) {
-                        if (skillOffered(page_text, $skill[Sea *dent: Talk to Some Fish]))
-                            use_skill($skill[Sea *dent: Talk to Some Fish]);
+                        if (bcz_gaze_ready() && item_amount($item[mer-kin healscroll]) == 0 && last_monster() != $monster[Mer-kin researcher])
                         use_skill($skill[BCZ: Refracted Gaze]);
-                    }
                     free_kill(page_text, true);
                     cleanUp();
                 }
@@ -1591,7 +1558,7 @@ void main(int round, monster mob, string page_text) {
                 && item_amount($item[mer-kin killscroll]) > 0
                 && current_round() > 0 && last_monster().phylum == $phylum[mer-kin])
                 throw_item($item[mer-kin killscroll]);
-            if (get_property("skateParkStatus") == "war"){
+            if (get_property("skateParkStatus") == "war" && get_property("_utsGymForceNC") == "true"){
                 foreach sk in $skills[Launch spikolodon spikes, MCHUGELARGE avalanche]
                     use_if_have_skill(page_text, sk);
             }
@@ -1601,7 +1568,9 @@ void main(int round, monster mob, string page_text) {
             } else if (!gladiatorTrainingPending()) {
                 // The combat route holds its free runs until every Mer-kin weapon move is known.
                 free_run(page_text, true);
-                free_kill(page_text, false);
+                gymBrickFirst(page_text);
+                if (current_round() > 0)
+                    free_kill(page_text, false);
             }
             cleanUp();
             break;
@@ -1610,15 +1579,74 @@ void main(int round, monster mob, string page_text) {
             // Colosseum rounds need WINS, so this drains free kills and never
             // Use the Force (which forfeits the win); the saber is not
             // equipped here, so its last-resort clause stays dead.
+            // The spell route casts from round 1 through any wind-up. A live bust lasts 10 rounds from its
+            // twirl, a live neutrality the rest of the fight, and a runner wind-up hits for half max HP.
             if (guideRoute() && colosseumRoute() == "spell") {
-                colosseumSpellFight(page_text, true);
+                string seen = page_text;
+                int bustEnds;
+                boolean neutral;
+                int stuck;
+                int actions;
+                while (current_round() > 0) {
+                    if (actions >= 40)
+                        abort("40 actions against " + last_monster() + " in the Mer-kin Colosseum and the fight goes on. Finish it by hand, then rerun.");
+                    actions += 1;
+                    if (contains_text(seen, "twirling his blade around himself"))
+                        bustEnds = current_round() + 10;
+                    if (contains_text(seen, "glowing eerily"))
+                        neutral = true;
+                    int bustLeft = max(0, bustEnds - current_round());
+                    boolean geyser = have_skill($skill[Saucegeyser]);
+                    boolean storm = have_skill($skill[Saucestorm]);
+                    skill spell = championSpell(colosseumSpell(), my_mp(), geyser, storm);
+                    skill pass = colosseumPassSkill();
+                    boolean passNow = pass != $skill[none] && my_mp() >= mp_cost(pass);
+                    boolean passPlan = pass != $skill[none]
+                        && championSpell(colosseumSpell(), my_mp() - mp_cost(pass) * bustLeft, geyser, storm) != $skill[none];
+                    boolean hpLow = colosseumHpLow(my_hp(), my_maxhp(), expected_damage(),
+                        contains_text(seen, "If you were a <b>runner</b>"));
+                    string act = colosseumSpellAction(last_monster().boss, neutral, bustLeft, passNow, passPlan, current_round(),
+                        hpLow, spell != $skill[none]);
+                    int round = current_round();
+                    if (act == "spell")
+                        seen = to_string(use_skill(spell));
+                    else if (act == "pass")
+                        seen = to_string(use_skill(pass));
+                    else if (act == "attack")
+                        seen = to_string(attack());
+                    else
+                        seen = to_string(runaway());
+                    stuck = current_round() == round ? stuck + 1 : 0;
+                    if (stuck >= 3)
+                        abort("The " + act + " against " + last_monster() + " in the Mer-kin Colosseum isn't moving the fight on. Finish it by hand, then rerun.");
+                }
                 break;
             }
             if (guideRoute() && colosseumRoute() == "combat") {
                 colosseumCombatFight(page_text);
                 break;
             }
-            if (current_round() > 0)
+            // A champion's specials take hold from round 2, so one Saucegeyser must kill it. When it can't, leave
+            // the fight rather than lose it.
+            if (current_round() > 0 && last_monster().boss && have_skill($skill[saucegeyser])) {
+                // championCheck() reads _utsChampionRanEst to stop a rerun before the turn.
+                if (geyserLowRoll() < monster_hp()) {
+                    set_property("_utsChampionRanEst", to_string(geyserLowRoll()));
+                    string why = "UTS: " + last_monster() + " has " + monster_hp() + " HP and one Saucegeyser is estimated at "
+                        + geyserLowRoll() + ". Raise Mysticality or spell damage, or fight it by hand, then rerun.";
+                    free_run_any(page_text, false);
+                    if (current_round() > 0)
+                        runaway();
+                    if (current_round() > 0)
+                        why += " The fight is still in progress: finish it by hand.";
+                    print(why, "red");
+                    abort(why);
+                }
+                int castRound = current_round();
+                use_skill($skill[saucegeyser]);
+                if (current_round() > castRound)
+                    set_property("_utsChampionRanEst", to_string(geyserLowRoll()));
+            } else if (current_round() > 0)
                 free_kill(page_text, false);
             if (to_int(get_property("lastColosseumRoundWon")) < 15)
                 cleanUp();
