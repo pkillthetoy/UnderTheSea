@@ -13,6 +13,22 @@ import <seedfinder/seedfinder.ash>;
     string choice1387Storage = get_property("choiceAdventure1387");
     string choice310Storage = get_property("choiceAdventure310");
     string choice311Storage = get_property("choiceAdventure311");
+
+    // "UnderTheSea -keepfam" (or -100fam) sets this: the familiar out at the start stays out 
+    // for the whole run. Every familiar switch goes through switchFamiliar(),
+    // which then refuses any change and reports false, so callers that check
+    // the result fall back as if the familiar were missing.
+    boolean lockFamiliar = false;
+    boolean switchFamiliar(familiar fam) {
+        if (lockFamiliar)
+            return fam == my_familiar();
+        return use_familiar(fam);
+    }
+    boolean canUseFamiliar(familiar fam) {
+        if (lockFamiliar)
+            return fam == my_familiar();
+        return have_familiar(fam);
+    }
     string [stat] pearlRes = {
         $stat[mysticality]: "hot res",
         $stat[moxie]:       "sleaze res",
@@ -201,6 +217,8 @@ import <seedfinder/seedfinder.ash>;
     }
 
     boolean isKBandSushiEnough(){
+        if (estimated_ascension_seed_possibilities( ) == 1)
+            return true;
         SeedData[int] possibleSeeds=knownSeeds();
         if (count(possibleSeeds) == 0)
             return false;
@@ -212,6 +230,25 @@ import <seedfinder/seedfinder.ash>;
             seen[key] = true;
         }
         return true;
+    }
+
+    string [int, int] puzzleOutcomes;
+
+    // Rebuilds the global outcomes map from "step,choice:outcome|..." in the pref.
+    void puzzleBoxOutcomes() {
+        clear(puzzleOutcomes);
+        string pref = get_property("intriguingPuzzleBoxOutcomes");
+        if (pref == "")
+            return;
+        foreach i, entry in split_string(pref, "\\|") {
+            string [int] kv = split_string(entry, ":");
+            if (count(kv) < 2)
+                continue;
+            string [int] key = split_string(kv[0], ",");
+            if (count(key) < 2)
+                continue;
+            puzzleOutcomes[key[0].to_int(), key[1].to_int()] = kv[1];
+        }
     }
 
 // Game Mechanics
@@ -501,6 +538,198 @@ import <seedfinder/seedfinder.ash>;
         return "The Colosseum combat route knows " + gladiatorMovesTotal() + " of 9 Mer-kin weapon moves and can't train the rest." + why;
     }
 
+// ─── FISHY ───────────────────────────────────────────────────────────────────
+    // One pull of Fishy and its turns, best first after the sardines and wine.
+    record fishySource {
+        item it;
+        int turns;
+    };
+
+    fishySource [int] fishySources = {
+        new fishySource($item[Aldebaran sardines], 60),
+        new fishySource($item[Centauri fish wine], 60),
+        new fishySource($item[fish sauce], 30),
+        new fishySource($item[cuppa Gill tea], 30),
+        new fishySource($item[fish juice box], 20),
+        new fishySource($item[shoo-fish pie], 20),
+        new fishySource($item[sea jelly], 10),
+    };
+
+    // The least Fishy a run starts with, less the turns already played. Mid shiny runs have the pipe and Lutz too.
+    int fishyNeed() {
+        return max(0, (highShiny() ? 60 : lowShiny() ? 120 : 30) - turns_played());
+    }
+
+    // Fishy to pull up front, less the turns already played.
+    int fishyGoal() {
+        return max(fishyNeed(), (lowShiny() && !highShiny() ? 180 : 0) - turns_played());
+    }
+
+    // Storage meat one pull takes.
+    int fishyCost(item it) {
+        return storage_amount(it) > 0 ? 0 : mall_price(it);
+    }
+
+    // Not pulled today, and in Hagnk's or for sale within autoBuyPriceLimit and the meat in storage.
+    boolean fishyPullOpen(item it) {
+        return !pulledToday(it) && (storage_amount(it) > 0
+            || (mall_price(it) > 0 && pullAffordable(it) && mall_price(it) <= my_storage_meat()));
+    }
+
+    // The legendary pasta to eat before the sardines: one held, else one in Hagnk's, else the cheapest to buy.
+    item fishyPasta() {
+        item pick = $item[none];
+        int best;
+        foreach it in pasta_prices
+            if (item_amount(it) > 0)
+                return it;
+        foreach it, price in pasta_prices {
+            if (!fishyPullOpen(it))
+                continue;
+            int cost = storage_amount(it) > 0 ? 0 : price;
+            if (pick == $item[none] || cost < best) {
+                pick = it;
+                best = cost;
+            }
+        }
+        return pick;
+    }
+
+    // Turns of Fishy running and held, plus what today's pulls can still add when reach is true.
+    // The sardines count double behind a legendary pasta.
+    int fishyTurns(boolean reach) {
+        int pulls = reach ? pulls_remaining() : 0;
+        int meat = my_storage_meat();
+        int turns = have_effect($effect[Fishy]);
+        foreach num, fs in fishySources {
+            if (item_amount(fs.it) == 0) {
+                if (pulls < 1 || !fishyPullOpen(fs.it) || fishyCost(fs.it) > meat)
+                    continue;
+                pulls -= 1;
+                meat -= fishyCost(fs.it);
+            }
+            turns += fs.turns;
+            if (fs.it != $item[Aldebaran sardines])
+                continue;
+            item pasta = fishyPasta();
+            if (pasta == $item[none] || (item_amount(pasta) == 0 && (pulls < 1 || fishyCost(pasta) > meat)))
+                continue;
+            if (item_amount(pasta) == 0) {
+                pulls -= 1;
+                meat -= fishyCost(pasta);
+            }
+            turns += fs.turns;
+        }
+        return turns;
+    }
+
+    // What each Fishy source is and why it can't be had, for the stop messages.
+    string fishyReport() {
+        string out;
+        foreach num, fs in fishySources {
+            string state;
+            if (item_amount(fs.it) > 0)
+                state = "held";
+            else if (pulledToday(fs.it))
+                state = "pulled today";
+            else if (storage_amount(fs.it) > 0)
+                state = "in Hagnk's";
+            else if (mall_price(fs.it) <= 0)
+                state = "not for sale";
+            else
+                state = mall_price(fs.it) + " meat" + (pullAffordable(fs.it) ? "" : ", over the limit");
+            out += (out == "" ? "" : "; ") + fs.it + " (" + fs.turns + " turns): " + state;
+        }
+        return out + ". autoBuyPriceLimit is " + get_property("autoBuyPriceLimit") + ", storage holds " + my_storage_meat()
+            + " meat, " + pulls_remaining() + " pulls left.";
+    }
+
+    // Before the first storage pull: stops a run that can't get enough Fishy today. High and low shiny runs,
+    // which live on pulled Fishy, also pull it now.
+    void secureFishy() {
+        if (my_path().id != 55 || get_property("questS02Monkees") != "unstarted")
+            return;
+        int need = fishyNeed();
+        string fix = " Raise autoBuyPriceLimit, put more meat in Hagnk's, or pull Fishy by hand, then rerun. ";
+        if (fishyTurns(true) < need)
+            abort("Today's pulls reach " + fishyTurns(true) + " turns of Fishy and the run needs " + need
+                + ", so no other pulls were made." + fix + fishyReport());
+        if (!highShiny() && !lowShiny())
+            return;
+        foreach num, fs in fishySources {
+            if (fishyTurns(false) >= fishyGoal())
+                break;
+            if (item_amount(fs.it) == 0 && (!fishyPullOpen(fs.it) || !pullSequence(fs.it)))
+                continue;
+            item pasta = fs.it == $item[Aldebaran sardines] ? fishyPasta() : $item[none];
+            if (pasta != $item[none] && item_amount(pasta) == 0 && !pullSequence(pasta))
+                print("No legendary pasta to double the " + fs.it + ".", "red");
+        }
+        if (fishyTurns(false) < need)
+            abort("Only " + fishyTurns(false) + " turns of Fishy were secured and the run needs " + need
+                + ", so the other pulls were not made." + fix + fishyReport());
+        print(fishyTurns(false) + " turns of Fishy secured, " + fishyGoal() + " wanted.",
+            fishyTurns(false) < fishyGoal() ? "red" : "blue");
+    }
+
+    // Organ room for a Fishy source, and the level it needs.
+    boolean fishyRoom(item it) {
+        return my_level() >= it.levelreq && fullness_limit() - my_fullness() >= it.fullness
+            && inebriety_limit() - my_inebriety() >= it.inebriety && spleen_limit() - my_spleen_use() >= it.spleen;
+    }
+
+    // Eats, drinks, chews or uses one held Fishy source. True when Fishy went up.
+    boolean useFishy(item it) {
+        if (item_amount(it) == 0 || !fishyRoom(it))
+            return false;
+        int before = have_effect($effect[Fishy]);
+        boolean used;
+        if (it.fullness > 0)
+            used = eatsilent(1, it);
+        else if (it.inebriety > 0) {
+            if (have_skill($skill[The Ode to Booze]) && have_effect($effect[Ode to Booze]) == 0
+                && !use_skill(1, $skill[The Ode to Booze]))
+                print("No Ode to Booze for the " + it + ".", "blue");
+            used = drinksilent(1, it);
+        } else if (it.spleen > 0)
+            used = chew(1, it);
+        else
+            used = use(1, it);
+        if (!used)
+            print("Couldn't use the " + it + " for Fishy.", "red");
+        return have_effect($effect[Fishy]) > before;
+    }
+
+    // Sardines, pulled if need be, behind a legendary pasta that doubles them. No pasta is spent without them.
+    boolean eatSardines() {
+        item sardines = $item[Aldebaran sardines];
+        if (!fishyRoom(sardines) || (item_amount(sardines) == 0
+            && (!fishyPullOpen(sardines) || !pullSequence(sardines))))
+            return false;
+        item pasta = fullness_limit() - my_fullness() > sardines.fullness ? fishyPasta() : $item[none];
+        if (pasta != $item[none] && (item_amount(pasta) > 0 || pullSequence(pasta)) && !eatsilent(1, pasta))
+            print("Couldn't eat the " + pasta + " before the " + sardines + ".", "red");
+        return useFishy(sardines);
+    }
+
+    // The first held Fishy source with organ room.
+    boolean heldFishy() {
+        foreach num, fs in fishySources
+            if (useFishy(fs.it))
+                return true;
+        return false;
+    }
+
+    // Any Fishy source left to pull, whatever the pull reserve.
+    boolean lastFishy() {
+        if (heldFishy())
+            return true;
+        foreach num, fs in fishySources
+            if (fishyRoom(fs.it) && fishyPullOpen(fs.it) && pullSequence(fs.it) && useFishy(fs.it))
+                return true;
+        return false;
+    }
+
     void getLucky() {
         if (have_effect($effect[Lucky!]) > 0)
             return;
@@ -610,7 +839,7 @@ import <seedfinder/seedfinder.ash>;
         item sphere = $item[little bitty bathysphere];
         if (available_amount(sphere) > 0 && can_equip(my_familiar(), sphere) && !equip($slot[familiar], sphere))
             print("Couldn't put the " + sphere + " on the " + my_familiar() + ".", "red");
-        if (!boolean_modifier("Underwater Familiar") && !use_familiar($familiar[none]))
+        if (!boolean_modifier("Underwater Familiar") && !switchFamiliar($familiar[none]))
             print("Couldn't put the " + my_familiar() + " away.", "red");
         if (!boolean_modifier("Underwater Familiar"))
             abort("The " + my_familiar() + " can't breathe underwater and couldn't be put away.");
@@ -894,10 +1123,15 @@ import <seedfinder/seedfinder.ash>;
         // Without Waterproofly the bathysphere's weight loss would leave the Boots unable to run.
         if (have_familiar($familiar[Pair of Stomping Boots]) && have_effect($effect[Driving Waterproofly]) > 0
             && bootsRunaways() > get_property("_banderRunaways").to_int()){
-            use_familiar($familiar[Pair of Stomping Boots]);
+            switchFamiliar($familiar[Pair of Stomping Boots]);
             return "";
         }
         return freeKill();
+    }
+
+    string inkBladderGetup(){
+        switchFamiliar($familiar[peace turkey]);
+        return "spring shoes,June cleaver,"+ if_equip($item[kol con 13 snowglobe]);
     }
 
     // The bag's Reflex Hammer for the guild test, once Spring Away can't end the fight.
@@ -916,7 +1150,7 @@ import <seedfinder/seedfinder.ash>;
         return freeRun();
     }
 
-        int [int] mobiusEncounters = {
+    int [int] mobiusEncounters = {
         0:0,
         1:4,
         2:7,
@@ -991,7 +1225,12 @@ import <seedfinder/seedfinder.ash>;
             }
             boolean held = slotsHold(equipmentSelection, to_item(itemMap[str]));
             if (!held && equipmentSelection[itemMap[str].to_item().to_slot()] == $item[none]){
-                equipmentSelection[itemMap[str].to_item().to_slot()] = itemMap[str].to_item(); 
+                equipmentSelection[itemMap[str].to_item().to_slot()] = itemMap[str].to_item();
+                if (to_slot(to_item(itemMap[str])) == $slot[weapon] && weapon_hands(to_item(itemMap[str])) > 1){
+                    if (equipmentSelection[$slot[off-hand]] != $item[none])
+                        print("Dropping " + equipmentSelection[$slot[off-hand]] + ": " + itemMap[str] + " needs both hands.", "red");
+                    equipmentSelection[$slot[off-hand]] = to_item(itemMap[str]);
+                }
                 continue;
             }
             if (!held && to_slot(to_item(itemMap[str])) == $slot[weapon] && doubleFist){
@@ -1026,6 +1265,8 @@ import <seedfinder/seedfinder.ash>;
             have_skill($skill[Double-Fisted Skull Smashing]),
             highShiny() && MobiusNCReady() && available_amount($item[M&ouml;bius ring]) > 0);
         foreach slo in equipmentSelection{
+            if (slo == $slot[off-hand] && equipmentSelection[slo] == equipmentSelection[$slot[weapon]])
+                continue;
             if (available_amount(equipmentSelection[slo]) == 0)
                 abort("Missing " + equipmentSelection[slo]);
             if (badMaxString(to_string(equipmentSelection[slo])))
@@ -1157,6 +1398,331 @@ import <seedfinder/seedfinder.ash>;
         if (num == 0)
             abort("Generic mining did not find teflon ore, mine manually. TIP: the ores show up in adjacent veins of 5.");
         return num;
+    }
+
+// ─── MINE SOLVER ──────────────────────────────────────────────────────────────
+// ASH port of minesolver.ts. A wall is 6x6 with 12 ore in rows 1-4: one 4-cell connected
+// vein each of teflon, velcro and vinyl, plus 7 or 8 duds (cave-ins, meat, aquamarine)
+// among the other 24 squares. Every vein placement that fits what we have seen is weighed,
+// and we dig the exposed square with the best teflon odds, counting what it leads to.
+// Cell index is (row-1)*6 + (col-1), row 1 the top; KoL's square number is row*8 + col.
+// Rows 1-4 fit in a 24-bit mask.
+
+record mineMasks {
+    int twinkle;    // rows 1-4 twinkles still undug
+    int blocked;    // rows 1-4 squares no ore can be on
+    int teflon;
+    int velcro;
+    int vinyl;
+    int unknown;    // rows 1-4 squares we cannot see into
+    int knownDud;   // whole wall: undug twinkles plus dug duds
+    int knownPlain; // whole wall: squares known to hold nothing
+};
+
+record veinFit {
+    int mask;
+    float weight;
+    int covered;    // how many visible twinkles this vein accounts for
+};
+
+int [int] veinMasks;
+int veinRow4Mask;
+
+    // base^n for small non-negative n.
+    float minePow(float base, int n){
+        float r = 1.0;
+        for i from 1 upto n
+            r = r * base;
+        return r;
+    }
+
+    // Set bits in a mask.
+    int maskBits(int mask){
+        int n;
+        int m = mask;
+        while (m != 0){
+            m = m & (m - 1);
+            n += 1;
+        }
+        return n;
+    }
+
+    // C(n, k), 0 outside the triangle.
+    float mineChoose(int n, int k){
+        if (k < 0 || n < 0 || k > n)
+            return 0.0;
+        float r = 1.0;
+        for i from 1 upto k
+            r = r * (n - k + i) / i;
+        return to_float(round(r));
+    }
+
+    // The orthogonal neighbours of a cell on a cols x rows grid.
+    int [int] mineNeighbors(int idx, int cols, int rows){
+        int [int] out;
+        int col = idx % cols;
+        int row = idx / cols;
+        if (col > 0) out[count(out)] = idx - 1;
+        if (col < cols - 1) out[count(out)] = idx + 1;
+        if (row > 0) out[count(out)] = idx - cols;
+        if (row < rows - 1) out[count(out)] = idx + cols;
+        return out;
+    }
+
+    // True when the cells of mask form one connected vein within rows 1-4.
+    boolean veinConnected(int mask, int first){
+        int seen = 1 << first;
+        int [int] stack = {0: first};
+        int top = 1;
+        while (top > 0){
+            top -= 1;
+            int i = stack[top];
+            foreach k, n in mineNeighbors(i, 6, 4){
+                int bit = 1 << n;
+                if ((mask & bit) != 0 && (seen & bit) == 0){
+                    seen = seen | bit;
+                    stack[top] = n;
+                    top += 1;
+                }
+            }
+        }
+        return seen == mask;
+    }
+
+    // Fills veinMasks with every connected 4-cell vein in rows 1-4, once per session.
+    void buildVeinMasks(){
+        if (count(veinMasks) > 0)
+            return;
+        for i from 18 upto 23
+            veinRow4Mask = veinRow4Mask | (1 << i);
+        for a from 0 upto 20
+            for b from a + 1 upto 21
+                for c from b + 1 upto 22
+                    for d from c + 1 upto 23{
+                        int mask = (1 << a) | (1 << b) | (1 << c) | (1 << d);
+                        if (veinConnected(mask, a))
+                            veinMasks[count(veinMasks)] = mask;
+                    }
+    }
+
+    // What each of the 36 squares looks like to us: unknown, twinkle, rock, dud, or an ore.
+    // state is mafia's mineState3, layout its mineLayout3 (what each dug square held).
+    string [int] mineObserve(string state, string layout, boolean detection){
+        string [int] dug;
+        matcher m = create_matcher("#(\\d+)<img src=\"[^\"]*/([a-z0-9]+)\\.gif\"", layout);
+        while (m.find()){
+            int which = to_int(m.group(1));
+            int col = which % 8;
+            int row = which / 8;
+            if (row < 1 || row > 6 || col < 1 || col > 6)
+                continue;
+            string img = m.group(2);
+            string content = "dud";
+            if (contains_text(img, "teflon")) content = "teflon";
+            else if (contains_text(img, "velcro")) content = "velcro";
+            else if (contains_text(img, "vinyl")) content = "vinyl";
+            dug[(row - 1) * 6 + (col - 1)] = content;
+        }
+        string [int] obs;
+        for i from 0 upto 35{
+            string ch = char_at(state, i);
+            if (ch == "o"){
+                obs[i] = (dug contains i) ? dug[i] : "rock";
+            } else if (ch == "*"){
+                obs[i] = "twinkle";
+            } else {
+                // A plain square is only known plain if a twinkle there would have shown.
+                boolean exposed = detection || i / 6 == 5;
+                foreach k, n in mineNeighbors(i, 6, 6)
+                    if (char_at(state, n) == "o")
+                        exposed = true;
+                obs[i] = exposed ? "rock" : "unknown";
+            }
+        }
+        return obs;
+    }
+
+    // Folds the observation into bitmasks and counts.
+    mineMasks mineMasksOf(string [int] obs){
+        mineMasks mk;
+        foreach i, status in obs{
+            int bit = i < 24 ? (1 << i) : 0;
+            switch (status){
+                case "twinkle":
+                    mk.twinkle = mk.twinkle | bit;
+                    mk.knownDud += 1;
+                    break;
+                case "dud":
+                    mk.blocked = mk.blocked | bit;
+                    mk.knownDud += 1;
+                    break;
+                case "rock":
+                    mk.blocked = mk.blocked | bit;
+                    mk.knownPlain += 1;
+                    break;
+                case "unknown":
+                    mk.unknown = mk.unknown | bit;
+                    break;
+                case "teflon":
+                    mk.teflon = mk.teflon | bit;
+                    break;
+                case "velcro":
+                    mk.velcro = mk.velcro | bit;
+                    break;
+                case "vinyl":
+                    mk.vinyl = mk.vinyl | bit;
+                    break;
+            }
+        }
+        return mk;
+    }
+
+    // Placements of one ore that fit the wall, with the row-4 prior (ore is rare there).
+    veinFit [int] veinFits(string ore, mineMasks mk){
+        int must;
+        if (ore == "teflon") must = mk.teflon;
+        else if (ore == "velcro") must = mk.velcro;
+        else must = mk.vinyl;
+        int forbidden = mk.blocked | ((mk.teflon | mk.velcro | mk.vinyl) ^ must);
+        // Without detection an ore square may still be unknown; otherwise it must twinkle.
+        int allowed = mk.twinkle | mk.unknown | must;
+        veinFit [int] out;
+        foreach k, mask in veinMasks{
+            if ((mask & must) != must) continue;
+            if ((mask & forbidden) != 0) continue;
+            if ((mask & ~allowed) != 0) continue;
+            veinFit f;
+            f.mask = mask;
+            f.weight = minePow(0.2, maskBits(mask & veinRow4Mask));
+            f.covered = maskBits(mask & mk.twinkle);
+            out[count(out)] = f;
+        }
+        return out;
+    }
+
+    // Ways the duds can sit when the three veins cover `covered` visible twinkles:
+    // 8 duds (with the aquamarine) or 7, weighted evenly.
+    float dudWays(mineMasks mk, int covered){
+        int knownDuds = mk.knownDud - covered;
+        int free = 36 - 12 - knownDuds - mk.knownPlain;
+        return 0.5 * mineChoose(free, 8 - knownDuds) + 0.5 * mineChoose(free, 7 - knownDuds);
+    }
+
+    // P(teflon) for each of the 24 ore squares. Empty when no placement fits the wall.
+    float [int] teflonPosterior(string [int] obs){
+        buildVeinMasks();
+        mineMasks mk = mineMasksOf(obs);
+        veinFit [int] tFits = veinFits("teflon", mk);
+        veinFit [int] vFits = veinFits("velcro", mk);
+        veinFit [int] wFits = veinFits("vinyl", mk);
+        float [int] ways;
+        for c from 0 upto 12
+            ways[c] = dudWays(mk, c);
+        // The vinyl sum depends only on the teflon|velcro union, so it is kept per union.
+        float [int, int] vinylSums;
+        boolean [int] vinylDone;
+        float [int] perCell;
+        float mass = 0.0;
+        foreach ti, t in tFits{
+            float rest = 0.0;
+            foreach vi, v in vFits{
+                if ((v.mask & t.mask) != 0) continue;
+                int both = t.mask | v.mask;
+                if (!(vinylDone contains both)){
+                    vinylDone[both] = true;
+                    foreach wi, w in wFits
+                        if ((w.mask & both) == 0)
+                            vinylSums[both, w.covered] += w.weight;
+                }
+                float inner = 0.0;
+                for cw from 0 upto 4{
+                    float s = vinylSums[both, cw];
+                    if (s == 0.0) continue;
+                    inner += s * ways[t.covered + v.covered + cw];
+                }
+                rest += v.weight * inner;
+            }
+            if (rest == 0.0) continue;
+            float weight = t.weight * rest;
+            mass += weight;
+            for i from 0 upto 23
+                if ((t.mask & (1 << i)) != 0)
+                    perCell[i] += weight;
+        }
+        float [int] teflon;
+        if (mass <= 0.0)
+            return teflon;
+        for i from 0 upto 23
+            teflon[i] = perCell[i] / mass;
+        return teflon;
+    }
+
+    // The exposed undug square to dig, as KoL's square number, or 0 when no placement fits.
+    // Greedy on P(teflon), with every other square's odds added at 0.5^(extra digs to reach it).
+    int solvedMineSquare(string state, string layout, boolean detection){
+        if (length(state) != 36)
+            return 0;
+        float [int] p = teflonPosterior(mineObserve(state, layout, detection));
+        if (count(p) == 0)
+            return 0;
+        int best = -1;
+        float bestScore;
+        float bestP;
+        for d from 0 upto 35{
+            if (char_at(state, d) == "o") continue;
+            boolean exposed = d / 6 == 5;
+            foreach k, n in mineNeighbors(d, 6, 6)
+                if (char_at(state, n) == "o")
+                    exposed = true;
+            if (!exposed) continue;
+            // Digs needed to open each undug square by way of d.
+            int [int] digs;
+            digs[d] = 1;
+            int [int] queue = {0: d};
+            int head = 0;
+            int tail = 1;
+            while (head < tail){
+                int i = queue[head];
+                head += 1;
+                foreach k, n in mineNeighbors(i, 6, 6){
+                    if (char_at(state, n) == "o" || (digs contains n)) continue;
+                    digs[n] = digs[i] + 1;
+                    queue[tail] = n;
+                    tail += 1;
+                }
+            }
+            float score = 0.0;
+            foreach s, steps in digs
+                if (s < 24)
+                    score += p[s] * minePow(0.5, steps - 1);
+            float pd = d < 24 ? p[d] : 0.0;
+            if (best < 0 || score > bestScore || (score == bestScore && pd > bestP)){
+                best = d;
+                bestScore = score;
+                bestP = pd;
+            }
+        }
+        if (best < 0)
+            return 0;
+        return 8 * (best / 6 + 1) + (best % 6 + 1);
+    }
+
+    // Next Anemone Mine square: the two fixed openers up column 3, then the solver,
+    // then mineNum()'s fixed order if no vein layout fits the wall.
+    int solvedMineNum(){
+        visit_url("mining.php?mine=3");
+        string state = get_property("mineState3");
+        if (length(state) != 36)
+            return mineNum();
+        if (char_at(state, 32) != "o")
+            return 51;  // (3,6)
+        if (char_at(state, 26) != "o")
+            return 43;  // (3,5)
+        int which = solvedMineSquare(state, get_property("mineLayout3"), have_effect($effect[Object Detection]) > 0);
+        if (which > 0)
+            return which;
+        print("No vein layout fits this wall; falling back to the fixed dig order.", "red");
+        return mineNum();
     }
 
     int delevelers(){
@@ -1588,12 +2154,17 @@ import <seedfinder/seedfinder.ash>;
     }
 
     boolean doSWord(){
+        // -100fam: only worth planning around if the Sword is the locked familiar.
+        if (lockFamiliar && my_familiar() != $familiar[Sword of S Words])
+            return false;
         if (have_familiar($familiar[Sword of S Words]) && to_int(get_property("swordOfSWordsMonster")) == 776){
             if (highShiny() && item_amount($item[sea lasso]) < 7)
                 return true;
             if (available_amount($item[closed-circuit pay phone]) == 0 && item_amount($item[sea lasso]) < 4)
                 return true;
         }
+        if (to_int(get_property("swordOfSWordsMonster")) == 763)
+            return true;
         return false;
     }
     
@@ -1652,7 +2223,7 @@ import <seedfinder/seedfinder.ash>;
         $location[The Haunted Pantry]:                  145,
         $location[The Overgrown Lot]:                   1752,
         $location[The Coral Corral]:                    775,   // sea cow
-        $location[The Marinara Trench]:                 762,
+        $location[The Marinara Trench]:                 763,
         $location[Anemone Mine]:                        765,
         $location[The Dive Bar]:                        768,
         $location[Cyberzone 1]:                         2458,
@@ -2107,6 +2678,7 @@ boolean healerForce(monster mob, string page_text) {
 }
 
 string healerSaber() {
+    if (highShiny()) return "";
     if (prayerbeadsShort()
         && forcesAfterDiver() > 0
         && available_amount($item[Fourth of May Cosplay Saber]) > 0)
@@ -2345,19 +2917,19 @@ void professorFamiliar() {
     // nothing, so keep the better drop familiar out.
     if (diverHuntActive()) {
         if (!diverForceReady())
-            use_familiar($familiar[Pocket Professor]);
+            switchFamiliar($familiar[Pocket Professor]);
         return;
     }
     // Corral: once the Force budget there is spent, lecture copies of the sea
     // cow are the next cheapest source of leather and cowbells.
     if (seaCowNeeded() && forcesAfterHealer() <= 0) {
-        use_familiar($familiar[Pocket Professor]);
+        switchFamiliar($familiar[Pocket Professor]);
         return;
     }
     // Otherwise the route still wants a familiar with good item drop while the
     // professor's lecture copies are still free.
     if (!have_familiar($familiar[Chest Mimic]))
-        use_familiar($familiar[Pocket Professor]);
+        switchFamiliar($familiar[Pocket Professor]);
 }
 
 void lectureOnRelativity(monster mob, string page_text) {
@@ -2635,7 +3207,7 @@ void cargoPocket() {
 
 // ─── KREMLIN'S GREATEST BRIEFCASE ─────────────────────────────────────────────
 // Driven through Ezandora's Briefcase script, which owns the dial, handle
-// and tab state machine; "briefcase buff item" clicks until Items Are
+// and tab state machine; "Briefcase buff item" clicks until Items Are
 // Forever lands.
 void briefcase() {
     if (!have_item($item[Kremlin's Greatest Briefcase]))
@@ -2649,7 +3221,7 @@ void briefcase() {
         return;
     if (get_property("_kgbClicksUsed").to_int() >= 22)
         return;
-    cli_execute("briefcase buff item");
+    cli_execute("Briefcase buff item");
 }
 
 // ─── NONCOMBAT FORCER ─────────────────────────────────────────────────────────
@@ -4944,42 +5516,9 @@ boolean guidePullOne(item it) {
     return true;
 }
 
-// One pull of Fishy and its turns, best first after the sardines and wine.
-record fishySource {
-    item it;
-    int turns;
-};
-
-fishySource [int] guideFishySources = {
-    new fishySource($item[Aldebaran sardines], 60),
-    new fishySource($item[Centauri fish wine], 60),
-    new fishySource($item[fish sauce], 30),
-    new fishySource($item[cuppa Gill tea], 30),
-    new fishySource($item[fish juice box], 20),
-    new fishySource($item[shoo-fish pie], 20),
-    new fishySource($item[sea jelly], 10),
-};
-
 // Fishy wanted from pulls, and the least a run starts with. Lutz and the old man's crate add about 50 later.
 int guideFishyGoal = 180;
 int guideFishyFloor = 120;
-
-// The sardines count double behind a legendary pasta.
-int fishyTurns(int turns, boolean sardines, boolean pasta) {
-    return sardines && pasta ? turns * 2 : turns;
-}
-
-// Storage meat one pull takes.
-int guidePullCost(item it) {
-    return storage_amount(it) > 0 ? 0 : mall_price(it);
-}
-
-// Not pulled today, and in Hagnk's or for sale within autoBuyPriceLimit and the meat in storage.
-boolean guidePullOpen(item it) {
-    int price = guidePullCost(it);
-    return !pulledToday(it) && (storage_amount(it) > 0
-        || (price > 0 && price <= to_int(get_property("autoBuyPriceLimit")) && price <= my_storage_meat()));
-}
 
 // The pasta line of guidePulls.
 guidePull guidePastaLine() {
@@ -4996,56 +5535,34 @@ boolean guidePastaHeld() {
     return to_int(get_property("legendaryNoodlesStomach")) > 0;
 }
 
-// Turns of Fishy running and held, plus what today's pulls can still add when reach is true.
+// fishyTurns() for the guide's pasta line. A legendary pasta already eaten for the stomach counts as held.
 int guideFishy(boolean reach) {
     boolean pasta = guidePastaHeld();
     int pulls = reach ? pulls_remaining() : 0;
     int meat = my_storage_meat();
     int turns = have_effect($effect[Fishy]);
-    foreach num, fs in guideFishySources {
+    foreach num, fs in fishySources {
         boolean sardines = fs.it == $item[Aldebaran sardines];
         if (item_amount(fs.it) == 0) {
-            if (pulls < 1 || !guidePullOpen(fs.it) || guidePullCost(fs.it) > meat)
+            if (pulls < 1 || !fishyPullOpen(fs.it) || fishyCost(fs.it) > meat)
                 continue;
             pulls -= 1;
-            meat -= guidePullCost(fs.it);
+            meat -= fishyCost(fs.it);
         }
         if (sardines && !pasta && pulls > 0) {
             int cheapest = -1;
             foreach it in guidePastaLine().any
-                if (guidePullOpen(it) && (cheapest < 0 || guidePullCost(it) < cheapest))
-                    cheapest = guidePullCost(it);
+                if (fishyPullOpen(it) && (cheapest < 0 || fishyCost(it) < cheapest))
+                    cheapest = fishyCost(it);
             if (cheapest >= 0 && cheapest <= meat) {
                 pasta = true;
                 pulls -= 1;
                 meat -= cheapest;
             }
         }
-        turns += fishyTurns(fs.turns, sardines, pasta);
+        turns += sardines && pasta ? fs.turns * 2 : fs.turns;
     }
     return turns;
-}
-
-// What each Fishy source is and why it can't be had, for the stop message.
-string guideFishyReport() {
-    string out;
-    foreach num, fs in guideFishySources {
-        string state;
-        if (item_amount(fs.it) > 0)
-            state = "held";
-        else if (pulledToday(fs.it))
-            state = "pulled today";
-        else if (storage_amount(fs.it) > 0)
-            state = "in Hagnk's";
-        else if (mall_price(fs.it) <= 0)
-            state = "not for sale";
-        else
-            state = mall_price(fs.it) + " meat"
-                + (mall_price(fs.it) > to_int(get_property("autoBuyPriceLimit")) ? ", over the limit" : "");
-        out += (out == "" ? "" : "; ") + fs.it + " (" + fs.turns + " turns): " + state;
-    }
-    return out + ". autoBuyPriceLimit is " + get_property("autoBuyPriceLimit") + ", storage holds " + my_storage_meat()
-        + " meat, " + pulls_remaining() + " pulls left.";
 }
 
 // Pulls Fishy before anything else, and stops the run when the day can't reach guideFishyFloor.
@@ -5053,22 +5570,22 @@ void guideFishyPulls() {
     string fix = " Raise autoBuyPriceLimit, put more meat in Hagnk's, or pull Fishy by hand, then rerun. ";
     if (guideFishy(true) < guideFishyFloor)
         abort("Today's pulls reach " + guideFishy(true) + " turns of Fishy and the run needs " + guideFishyFloor
-            + ", so no other pulls were made." + fix + guideFishyReport());
+            + ", so no other pulls were made." + fix + fishyReport());
     item sardines = $item[Aldebaran sardines];
     if (item_amount(sardines) > 0 || guidePullOne(sardines)) {
         item pasta = guidePastaHeld() ? $item[none] : guidePullChoice(guidePastaLine());
         if (pasta != $item[none] && !guidePullOne(pasta))
             print("Low IOTM pulls: no legendary pasta to double the " + sardines + ".", "red");
     }
-    foreach num, fs in guideFishySources {
+    foreach num, fs in fishySources {
         if (guideFishy(false) >= guideFishyGoal)
             break;
-        if (item_amount(fs.it) == 0 && guidePullOpen(fs.it) && !guidePullOne(fs.it))
+        if (item_amount(fs.it) == 0 && fishyPullOpen(fs.it) && !guidePullOne(fs.it))
             print("Low IOTM pulls: no " + fs.it + " for Fishy.", "red");
     }
     if (guideFishy(false) < guideFishyFloor)
         abort("Only " + guideFishy(false) + " turns of Fishy were secured and the run needs " + guideFishyFloor
-            + ", so the other pulls were not made." + fix + guideFishyReport());
+            + ", so the other pulls were not made." + fix + fishyReport());
     print("Low IOTM pulls: " + guideFishy(false) + " turns of Fishy secured, " + guideFishyGoal + " wanted.",
         guideFishy(false) < guideFishyGoal ? "red" : "blue");
 }
@@ -5580,8 +6097,8 @@ void lowIOTMBreakfast() {
         print("Low IOTM breakfast: no club for Batter Up!, and couldn't buy a "
             + $item[Gnollish flyswatter] + ".", "red");
 
-    if (have_familiar($familiar[grouper groupie]) && my_familiar() != $familiar[grouper groupie]
-        && !use_familiar($familiar[grouper groupie]))
+    if (canUseFamiliar($familiar[grouper groupie]) && my_familiar() != $familiar[grouper groupie]
+        && !switchFamiliar($familiar[grouper groupie]))
         print("Low IOTM breakfast: couldn't switch to the " + $familiar[grouper groupie] + ".", "red");
 
     // Held for Yog-Urt.
@@ -5644,32 +6161,6 @@ boolean guideSushi(int room) {
     return my_fullness() > full;
 }
 
-// Organ room for a Fishy source, and the level it needs.
-boolean guideFishyRoom(item it) {
-    return my_level() >= it.levelreq && fullness_limit() - my_fullness() >= it.fullness
-        && inebriety_limit() - my_inebriety() >= it.inebriety && spleen_limit() - my_spleen_use() >= it.spleen;
-}
-
-// Eats, drinks, chews or uses one held Fishy source. True when Fishy went up.
-boolean useGuideFishy(item it) {
-    if (!guideFishyRoom(it))
-        return false;
-    int before = have_effect($effect[Fishy]);
-    boolean used;
-    if (it.fullness > 0)
-        used = eatsilent(1, it);
-    else if (it.inebriety > 0) {
-        odeUp();
-        used = drinksilent(1, it);
-    } else if (it.spleen > 0)
-        used = chew(1, it);
-    else
-        used = use(1, it);
-    if (!used)
-        print("Couldn't use the " + it + " for Fishy.", "red");
-    return have_effect($effect[Fishy]) > before;
-}
-
 // Fishy on the low IOTM route: guide consumables still on hand, then sushi
 // from the old man's crate of fish meat. No clovers.
 void lowIOTMFishy() {
@@ -5682,8 +6173,8 @@ void lowIOTMFishy() {
         if (drink(1, $item[Centauri fish wine]))
             return;
     }
-    foreach num, fs in guideFishySources
-        if (item_amount(fs.it) > 0 && useGuideFishy(fs.it))
+    foreach num, fs in fishySources
+        if (useFishy(fs.it))
             return;
     if (!guideSushi(fullness_limit() - my_fullness()) && fishMeatHeld() != $item[none]
         && fullness_limit() - my_fullness() < 2)
@@ -5700,11 +6191,14 @@ boolean lowIOTMFishyPull() {
     item sardines = $item[Aldebaran sardines];
     if (fullness_limit() - my_fullness() >= sardines.fullness && guidePullOne(sardines))
         eatPastaAndSardines();
-    foreach num, fs in guideFishySources {
+    foreach num, fs in fishySources {
         if (have_effect($effect[Fishy]) > 0)
             break;
-        if (fs.it != sardines && guideFishyRoom(fs.it) && guidePullOpen(fs.it) && guidePullOne(fs.it)
-            && !useGuideFishy(fs.it))
+        if (fs.it == sardines || !fishyRoom(fs.it) || !fishyPullOpen(fs.it) || !guidePullOne(fs.it))
+            continue;
+        if (fs.it.inebriety > 0)
+            odeUp();
+        if (!useFishy(fs.it))
             print("The " + fs.it + " gave no Fishy.", "red");
     }
     return have_effect($effect[Fishy]) > 0;

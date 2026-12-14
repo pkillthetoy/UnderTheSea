@@ -15,6 +15,8 @@
 - **A Congressional Medal of Insanity** 
 - **3 Familiars** Grouper Groupie, Glover, Foul Ball
 
+Fishy comes from pulls, so `autoBuyPriceLimit` has to cover them: Aldebaran sardines, or Centauri fish wine, fish sauce and the cheaper sources in their place. A run that can't reach enough Fishy stops before its first pull and lists the prices.
+
 A run that needs a clover from the hermit also needs `autoSatisfyWithCoinmasters = true`, and stops with a message at that point without it.
 
 ## Options
@@ -24,6 +26,7 @@ A run that needs a clover from the hermit also needs `autoSatisfyWithCoinmasters
 | `UnderTheSea` | Runs the full loop. |
 | `UnderTheSea sim` | Prints which IOTMs, skills, familiars and pulls you have. Spends nothing. |
 | `UnderTheSea postloop` | Runs only the postloop steps, each gated by its own preference. |
+| `UnderTheSea -keepfam` | Locks in the current familar, making this a 100% famililar run. Some basic checks are done to make sure the familiar doesn't attack, else we can't defeat Yog-Urt. |
 
 Preferences, set once in the gCLI; all default to off:
 

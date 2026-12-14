@@ -146,7 +146,7 @@ void main(int whichchoice, string page) {
                     run_choice(3);
                 }
             } else {
-                int [int] healer = {0:3, 1:1, 2:2}; stashboxCheck(healer);
+                int [int] healer = {0:3, 1:2, 2:1}; stashboxCheck(healer);
             }
             break;  // healer:   3→1→2
 
@@ -207,6 +207,18 @@ void main(int whichchoice, string page) {
         case 693:
             if (guideRoute())
                 run_choice((available_choice_options() contains 2) ? 2 : 1);
+            break;
+
+        case 525:
+            while (handling_choice( )){
+                puzzleBoxOutcomes();
+                for x from 1 to 7{
+                    if (puzzleOutcomes[get_property("intriguingPuzzleBoxStep").to_int()][x] == ""){
+                        run_choice(x);
+                        break;
+                    }
+                }
+            }
             break;
 
         // ── Dread scroll puzzle ───────────────────────────────────────────
@@ -332,8 +344,22 @@ void main(int whichchoice, string page) {
         // The same table drives Map the Monsters (1435) below, so the two
         // monster-pickers can never disagree about what we want in a zone.
         case 1557:
-            set_property("NCtoC","true");
             location here = my_location();
+            // Seahorse taming: the Peridot is only worth it on the seahorse. If it isn't
+            // offered, walk away rather than pull a sea cow.
+            if (here == $location[The Coral Corral] && get_property("seahorseName") == ""
+                && to_int(get_property("lassoTrainingCount")) >= 20
+                && item_amount($item[sea cowbell]) >= 3 && item_amount($item[sea lasso]) > 0) {
+                if (contains_text(page, "wild seahorse")) {
+                    set_property("NCtoC","true");
+                    run_choice(1, "bandersnatch=778");
+                    run_choice(2);
+                } else {
+                    run_choice(2);
+                }
+                break;
+            }
+            set_property("NCtoC","true");
             int target = zoneTarget(here);
             if (target > 0) {
                 run_choice(1, "bandersnatch=" + target);
