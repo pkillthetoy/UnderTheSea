@@ -15,6 +15,8 @@
 - **A Congressional Medal of Insanity** 
 - **3 Familiars** Grouper Groupie, Glover, Foul Ball
 
+Fishy comes from pulls, so `autoBuyPriceLimit` has to cover them: Aldebaran sardines, or Centauri fish wine, fish sauce and the cheaper sources in their place. A run that can't reach enough Fishy stops before its first pull and lists the prices.
+
 A run that needs a clover from the hermit also needs `autoSatisfyWithCoinmasters = true`, and stops with a message at that point without it.
 
 ## Options
