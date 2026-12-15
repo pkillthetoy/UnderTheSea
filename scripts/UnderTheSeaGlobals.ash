@@ -1,3 +1,4 @@
+since r29464;
 import <seedfinder/seedfinder.ash>;
 // ─── GLOBALS ──────────────────────────────────────────────────────────────────   
     int pearlsDoneToday;
@@ -12,6 +13,22 @@ import <seedfinder/seedfinder.ash>;
     string choice1387Storage = get_property("choiceAdventure1387");
     string choice310Storage = get_property("choiceAdventure310");
     string choice311Storage = get_property("choiceAdventure311");
+
+    // "UnderTheSea -keepfam" (or -100fam) sets this: the familiar out at the start stays out 
+    // for the whole run. Every familiar switch goes through switchFamiliar(),
+    // which then refuses any change and reports false, so callers that check
+    // the result fall back as if the familiar were missing.
+    boolean lockFamiliar = false;
+    boolean switchFamiliar(familiar fam) {
+        if (lockFamiliar)
+            return fam == my_familiar();
+        return use_familiar(fam);
+    }
+    boolean canUseFamiliar(familiar fam) {
+        if (lockFamiliar)
+            return fam == my_familiar();
+        return have_familiar(fam);
+    }
     string [stat] pearlRes = {
         $stat[mysticality]: "hot res",
         $stat[moxie]:       "sleaze res",
@@ -74,11 +91,14 @@ import <seedfinder/seedfinder.ash>;
         return false;
     }
 
-    // Returns true if this monster can prvoide a free fight
+    // True for monsters mafia's data tags FREE, plus the time cop, which it does not tag.
     boolean free_monster(monster mob) {
-        return $monsters[black crayon golem, Black Crayon Beetle, Black Crayon Man, Black Crayon Goblin, Black Crayon Undead Thing, Black Crayon Slime, time cop, sausage goblin,
-            kid who is too old to be Trick-or-Treating,
-            suburban security civilian, vandal kid] contains mob;
+        if (mob == $monster[time cop])
+            return true;
+        foreach i, attr in split_string(mob.attributes, " ")
+            if (attr == "FREE")
+                return true;
+        return false;
     }
 
     item effect_to_item(effect ef){
@@ -90,10 +110,18 @@ import <seedfinder/seedfinder.ash>;
             return $item[none];
     }
 
+    int valueOfSpleen(){
+        int value;
+        if (!have_skill($skill[sweet synthesis]))
+            value = 30*250*3 - (mall_price($item[Crimbo candied pecan])*2);
+        else 
+            value = get_property("valueOfAdventure").to_int() * 2.5 - mall_price($item[transdermal smoke patch]);
+        return value;
+    }
+
 // Account states
-    // The IOTM route runs on the Monodent's gear and skills. Without it the
-    // run follows the low IOTM guide route, which takes precedence over the other tiers.
-    // 1 or 0 once computed, cached for the script run.
+    // 1 without a Monodent, which takes the low IOTM guide route ahead of the other tiers, else 0.
+    // -1 until computed, then cached for the script run.
     int lowIOTMKnown = -1;
     boolean lowIOTM() {
         if (lowIOTMKnown < 0) {
@@ -134,8 +162,9 @@ import <seedfinder/seedfinder.ash>;
         return n;
     }
 
-    boolean gotPeriled (location loc){
-        string [int] perilLoc = split_string(get_property("_perilLocations"),",");
+    // perilLocations is _perilLocations: ids of the zones the Peridot was used in today.
+    boolean periledIn(string perilLocations, location loc){
+        string [int] perilLoc = split_string(perilLocations,",");
         foreach num in perilLoc{
             if (perilLoc[num].to_int().to_location() == loc)
                 return true;
@@ -143,13 +172,53 @@ import <seedfinder/seedfinder.ash>;
         return false;
     }
 
+    boolean gotPeriled (location loc){
+        return periledIn(get_property("_perilLocations"), loc);
+    }
+
+    // find_seeds() scans all seeds without nine bang potions or the Daily Dungeon rooms,
+    // and aborts past 1000 matches, which the rooms alone pass without two dreadscroll clues.
+    boolean seedfinderSafe(){
+        boolean bangKnown = true;
+        for i from 819 to 827
+            if (get_property("lastBangPotion" + i) == "")
+                bangKnown = false;
+        if (bangKnown)
+            return true;
+        string rooms = get_property("dailyDungeonRooms");
+        if (length(rooms) != 14)
+            return false;
+        for i from 0 to 13
+            if (!contains_text("MDT_? ", char_at(rooms, i)))
+                return false;
+        string key = substring(rooms, 0, 4) + substring(rooms, 7, 9) + substring(rooms, 12, 14);
+        for i from 0 to 7
+            if (!contains_text("MDT", char_at(key, i)))
+                return false;
+        int clues;
+        for x from 1 to 8
+            if (to_int(get_property("dreadScroll" + x)) > 0)
+                clues += 1;
+        return clues >= 2;
+    }
+
+    // Empty while seedfinderSafe() is false.
+    SeedData[int] knownSeeds(){
+        SeedData[int] none;
+        if (!seedfinderSafe())
+            return none;
+        return find_seeds();
+    }
+
     int seedPoss(){
-        SeedData[int] possibleSeeds=find_seeds();
+        SeedData[int] possibleSeeds=knownSeeds();
         return count(possibleSeeds);
     }
 
     boolean isKBandSushiEnough(){
-        SeedData[int] possibleSeeds=find_seeds();
+        if (estimated_ascension_seed_possibilities( ) == 1)
+            return true;
+        SeedData[int] possibleSeeds=knownSeeds();
         if (count(possibleSeeds) == 0)
             return false;
         boolean [string] seen;
@@ -160,6 +229,25 @@ import <seedfinder/seedfinder.ash>;
             seen[key] = true;
         }
         return true;
+    }
+
+    string [int, int] puzzleOutcomes;
+
+    // Rebuilds the global outcomes map from "step,choice:outcome|..." in the pref.
+    void puzzleBoxOutcomes() {
+        clear(puzzleOutcomes);
+        string pref = get_property("intriguingPuzzleBoxOutcomes");
+        if (pref == "")
+            return;
+        foreach i, entry in split_string(pref, "\\|") {
+            string [int] kv = split_string(entry, ":");
+            if (count(kv) < 2)
+                continue;
+            string [int] key = split_string(kv[0], ",");
+            if (count(key) < 2)
+                continue;
+            puzzleOutcomes[key[0].to_int(), key[1].to_int()] = kv[1];
+        }
     }
 
 // Game Mechanics
@@ -186,16 +274,27 @@ import <seedfinder/seedfinder.ash>;
         return n;
     }
 
+    // Lets a pull nobody depends on be skipped without the over-limit prompt.
+    boolean pullAffordable(item it) {
+        return storage_amount(it) > 0 || mall_price(it) <= to_int(get_property("autoBuyPriceLimit"));
+    }
+
     boolean pullSequence(item it) {
+        // Out of ronin there are no pull limits, and retrieve_item can use the mall directly.
+        if (can_interact())
+            return retrieve_item(it);
         if (pulls_remaining() == 0)
             return false;
         if (!pulledToday(it)) {
             if (storage_amount(it) == 0){
-                if (mall_price(it) > to_int(get_property("autoBuyPriceLimit"))){
-                    if (!user_confirm("Price of " + it + " exeeds autoBuyPriceLimit, skip?"))
-                        abort("Price of " + it + " exeeds autoBuyPriceLimit");
+                // Stops after a minute with no answer.
+                if (mall_price(it) > to_int(get_property("autoBuyPriceLimit"))
+                    && !user_confirm("Price of " + it + " exceeds autoBuyPriceLimit. Buy it anyway?", 60000, false))
+                    abort("Price of " + it + " exceeds autoBuyPriceLimit. Pull it by hand or raise the limit.");
+                if (!buy_using_storage(it)) {
+                    print("Could not buy " + it + " to pull it.", "red");
+                    return false;
                 }
-                buy_using_storage(it);
             }
             return take_storage(1, it);
         }
@@ -438,6 +537,198 @@ import <seedfinder/seedfinder.ash>;
         return "The Colosseum combat route knows " + gladiatorMovesTotal() + " of 9 Mer-kin weapon moves and can't train the rest." + why;
     }
 
+// ─── FISHY ───────────────────────────────────────────────────────────────────
+    // One pull of Fishy and its turns, best first after the sardines and wine.
+    record fishySource {
+        item it;
+        int turns;
+    };
+
+    fishySource [int] fishySources = {
+        new fishySource($item[Aldebaran sardines], 60),
+        new fishySource($item[Centauri fish wine], 60),
+        new fishySource($item[fish sauce], 30),
+        new fishySource($item[cuppa Gill tea], 30),
+        new fishySource($item[fish juice box], 20),
+        new fishySource($item[shoo-fish pie], 20),
+        new fishySource($item[sea jelly], 10),
+    };
+
+    // The least Fishy a run starts with, less the turns already played. Mid shiny runs have the pipe and Lutz too.
+    int fishyNeed() {
+        return max(0, (highShiny() ? 60 : lowShiny() ? 120 : 30) - turns_played());
+    }
+
+    // Fishy to pull up front, less the turns already played.
+    int fishyGoal() {
+        return max(fishyNeed(), (lowShiny() && !highShiny() ? 180 : 0) - turns_played());
+    }
+
+    // Storage meat one pull takes.
+    int fishyCost(item it) {
+        return storage_amount(it) > 0 ? 0 : mall_price(it);
+    }
+
+    // Not pulled today, and in Hagnk's or for sale within autoBuyPriceLimit and the meat in storage.
+    boolean fishyPullOpen(item it) {
+        return !pulledToday(it) && (storage_amount(it) > 0
+            || (mall_price(it) > 0 && pullAffordable(it) && mall_price(it) <= my_storage_meat()));
+    }
+
+    // The legendary pasta to eat before the sardines: one held, else one in Hagnk's, else the cheapest to buy.
+    item fishyPasta() {
+        item pick = $item[none];
+        int best;
+        foreach it in pasta_prices
+            if (item_amount(it) > 0)
+                return it;
+        foreach it, price in pasta_prices {
+            if (!fishyPullOpen(it))
+                continue;
+            int cost = storage_amount(it) > 0 ? 0 : price;
+            if (pick == $item[none] || cost < best) {
+                pick = it;
+                best = cost;
+            }
+        }
+        return pick;
+    }
+
+    // Turns of Fishy running and held, plus what today's pulls can still add when reach is true.
+    // The sardines count double behind a legendary pasta.
+    int fishyTurns(boolean reach) {
+        int pulls = reach ? pulls_remaining() : 0;
+        int meat = my_storage_meat();
+        int turns = have_effect($effect[Fishy]);
+        foreach num, fs in fishySources {
+            if (item_amount(fs.it) == 0) {
+                if (pulls < 1 || !fishyPullOpen(fs.it) || fishyCost(fs.it) > meat)
+                    continue;
+                pulls -= 1;
+                meat -= fishyCost(fs.it);
+            }
+            turns += fs.turns;
+            if (fs.it != $item[Aldebaran sardines])
+                continue;
+            item pasta = fishyPasta();
+            if (pasta == $item[none] || (item_amount(pasta) == 0 && (pulls < 1 || fishyCost(pasta) > meat)))
+                continue;
+            if (item_amount(pasta) == 0) {
+                pulls -= 1;
+                meat -= fishyCost(pasta);
+            }
+            turns += fs.turns;
+        }
+        return turns;
+    }
+
+    // What each Fishy source is and why it can't be had, for the stop messages.
+    string fishyReport() {
+        string out;
+        foreach num, fs in fishySources {
+            string state;
+            if (item_amount(fs.it) > 0)
+                state = "held";
+            else if (pulledToday(fs.it))
+                state = "pulled today";
+            else if (storage_amount(fs.it) > 0)
+                state = "in Hagnk's";
+            else if (mall_price(fs.it) <= 0)
+                state = "not for sale";
+            else
+                state = mall_price(fs.it) + " meat" + (pullAffordable(fs.it) ? "" : ", over the limit");
+            out += (out == "" ? "" : "; ") + fs.it + " (" + fs.turns + " turns): " + state;
+        }
+        return out + ". autoBuyPriceLimit is " + get_property("autoBuyPriceLimit") + ", storage holds " + my_storage_meat()
+            + " meat, " + pulls_remaining() + " pulls left.";
+    }
+
+    // Before the first storage pull: stops a run that can't get enough Fishy today. High and low shiny runs,
+    // which live on pulled Fishy, also pull it now.
+    void secureFishy() {
+        if (my_path().id != 55 || get_property("questS02Monkees") != "unstarted")
+            return;
+        int need = fishyNeed();
+        string fix = " Raise autoBuyPriceLimit, put more meat in Hagnk's, or pull Fishy by hand, then rerun. ";
+        if (fishyTurns(true) < need)
+            abort("Today's pulls reach " + fishyTurns(true) + " turns of Fishy and the run needs " + need
+                + ", so no other pulls were made." + fix + fishyReport());
+        if (!highShiny() && !lowShiny())
+            return;
+        foreach num, fs in fishySources {
+            if (fishyTurns(false) >= fishyGoal())
+                break;
+            if (item_amount(fs.it) == 0 && (!fishyPullOpen(fs.it) || !pullSequence(fs.it)))
+                continue;
+            item pasta = fs.it == $item[Aldebaran sardines] ? fishyPasta() : $item[none];
+            if (pasta != $item[none] && item_amount(pasta) == 0 && !pullSequence(pasta))
+                print("No legendary pasta to double the " + fs.it + ".", "red");
+        }
+        if (fishyTurns(false) < need)
+            abort("Only " + fishyTurns(false) + " turns of Fishy were secured and the run needs " + need
+                + ", so the other pulls were not made." + fix + fishyReport());
+        print(fishyTurns(false) + " turns of Fishy secured, " + fishyGoal() + " wanted.",
+            fishyTurns(false) < fishyGoal() ? "red" : "blue");
+    }
+
+    // Organ room for a Fishy source, and the level it needs.
+    boolean fishyRoom(item it) {
+        return my_level() >= it.levelreq && fullness_limit() - my_fullness() >= it.fullness
+            && inebriety_limit() - my_inebriety() >= it.inebriety && spleen_limit() - my_spleen_use() >= it.spleen;
+    }
+
+    // Eats, drinks, chews or uses one held Fishy source. True when Fishy went up.
+    boolean useFishy(item it) {
+        if (item_amount(it) == 0 || !fishyRoom(it))
+            return false;
+        int before = have_effect($effect[Fishy]);
+        boolean used;
+        if (it.fullness > 0)
+            used = eatsilent(1, it);
+        else if (it.inebriety > 0) {
+            if (have_skill($skill[The Ode to Booze]) && have_effect($effect[Ode to Booze]) == 0
+                && !use_skill(1, $skill[The Ode to Booze]))
+                print("No Ode to Booze for the " + it + ".", "blue");
+            used = drinksilent(1, it);
+        } else if (it.spleen > 0)
+            used = chew(1, it);
+        else
+            used = use(1, it);
+        if (!used)
+            print("Couldn't use the " + it + " for Fishy.", "red");
+        return have_effect($effect[Fishy]) > before;
+    }
+
+    // Sardines, pulled if need be, behind a legendary pasta that doubles them. No pasta is spent without them.
+    boolean eatSardines() {
+        item sardines = $item[Aldebaran sardines];
+        if (!fishyRoom(sardines) || (item_amount(sardines) == 0
+            && (!fishyPullOpen(sardines) || !pullSequence(sardines))))
+            return false;
+        item pasta = fullness_limit() - my_fullness() > sardines.fullness ? fishyPasta() : $item[none];
+        if (pasta != $item[none] && (item_amount(pasta) > 0 || pullSequence(pasta)) && !eatsilent(1, pasta))
+            print("Couldn't eat the " + pasta + " before the " + sardines + ".", "red");
+        return useFishy(sardines);
+    }
+
+    // The first held Fishy source with organ room.
+    boolean heldFishy() {
+        foreach num, fs in fishySources
+            if (useFishy(fs.it))
+                return true;
+        return false;
+    }
+
+    // Any Fishy source left to pull, whatever the pull reserve.
+    boolean lastFishy() {
+        if (heldFishy())
+            return true;
+        foreach num, fs in fishySources
+            if (fishyRoom(fs.it) && fishyPullOpen(fs.it) && pullSequence(fs.it) && useFishy(fs.it))
+                return true;
+        return false;
+    }
+
     void getLucky() {
         if (have_effect($effect[Lucky!]) > 0)
             return;
@@ -453,7 +744,16 @@ import <seedfinder/seedfinder.ash>;
             if (have_effect($effect[Lucky!]) > 0)
                 return;
         }
-        use($item[11-leaf clover]);
+        if (!use(1, $item[11-leaf clover]))
+            abort("Could not get an 11-leaf clover. The hermit may be out today, and buying from him needs autoSatisfyWithCoinmasters = true.");
+    }
+
+// Low roll of Saucegeyser in the worn gear, crits and lanterns aside.
+    int geyserLowRoll() {
+        float flat = numeric_modifier("Spell Damage")
+            + max(numeric_modifier("Hot Spell Damage"), numeric_modifier("Cold Spell Damage"));
+        float base = 60 + floor(0.4 * my_buffedstat($stat[mysticality])) + flat;
+        return floor(base * (1 + numeric_modifier("Spell Damage Percent") / 100));
     }
 
 // Progress tracker
@@ -538,7 +838,7 @@ import <seedfinder/seedfinder.ash>;
         item sphere = $item[little bitty bathysphere];
         if (available_amount(sphere) > 0 && can_equip(my_familiar(), sphere) && !equip($slot[familiar], sphere))
             print("Couldn't put the " + sphere + " on the " + my_familiar() + ".", "red");
-        if (!boolean_modifier("Underwater Familiar") && !use_familiar($familiar[none]))
+        if (!boolean_modifier("Underwater Familiar") && !switchFamiliar($familiar[none]))
             print("Couldn't put the " + my_familiar() + " away.", "red");
         if (!boolean_modifier("Underwater Familiar"))
             abort("The " + my_familiar() + " can't breathe underwater and couldn't be put away.");
@@ -621,15 +921,16 @@ import <seedfinder/seedfinder.ash>;
 
     void yellowRayPrep(){
         if (have_effect($effect[everything looks yellow]) == 0){
-            if (have_item($item[jurassic parka]))
+            if (available_amount($item[jurassic parka]) > 0)
                 cli_execute("parka dilophosaur; equip jurassic parka");
         else if (have_item($item[April Shower Thoughts shield]) && available_amount($item[spitball]) == 0 && item_amount($item[glob of wet paper]) > 0)
                 create($item[spitball]);
         }
     }
 
-    int BCZcost(string BCZskill) {
-        int cast = to_int(get_property("_bcz" + BCZskill));
+    // Substat cost of a BCZ skill's next cast after `casts` casts today.
+    int bczCostAt(int casts) {
+        int cast = casts;
         if (cast == 12) return 420000;
         if (cast > 12) cast -= 1;
         int castMathFloor = floor(cast / 3);
@@ -643,6 +944,18 @@ import <seedfinder/seedfinder.ash>;
         // Pattern: 11, 23, 37, 110, 230, 370, ... 13th cast handled separately but unreachable
         return substatBase * 10 ** ((cast < 12 || (cast > 12 && castMathModulo == 0))
             ? castMathFloor : castMathFloor + 1);
+    }
+
+    int BCZcost(string BCZskill) {
+        return bczCostAt(to_int(get_property("_bcz" + BCZskill)));
+    }
+
+    // A lounge item needs the key in inventory and that item in the current clan.
+    // Asking for a missing one is a mafia abort that no capture clears, so check first.
+    boolean loungeHas(string image) {
+        if (item_amount($item[Clan VIP Lounge key]) == 0)
+            return false;
+        return contains_text(visit_url("clan_viplounge.php"), image);
     }
 
     // Assert your Authority needs all three props worn at once. Same test
@@ -762,27 +1075,43 @@ import <seedfinder/seedfinder.ash>;
             + ": " + why + ".", "red");
     }
 
-    string freeKill() {
+    // Daily cap on the Boots' free runaways: buffed weight / 5, rounded down.
+    int bootsRunaways() {
+        return (familiar_weight($familiar[Pair of Stomping Boots]) + weight_adjustment()) / 5;
+    }
+
+    // Sheriff props only where the CCS free-kills with drop=false, and while Assert has casts left.
+    boolean sheriffPropsFor(location loc, int assertCasts, boolean outfit) {
+        return assertCasts < 3 && outfit
+            && (loc == $location[mer-kin gymnasium] || loc == $location[the caliginous abyss]);
+    }
+
+    // Free-kill gear for a fight in loc.
+    string freeKill(location loc) {
         if (have_effect($effect[everything looks red]) == 0 && available_amount($item[everfull dart holster]) > 0)
             return if_equip($item[everfull dart holster]);
-        if (highShiny() && my_familiar() != $familiar[Sword of S Words] && have_effect($effect[everything looks yellow]) == 0){
+        if (highShiny() && my_familiar() != $familiar[Sword of S Words] && have_effect($effect[everything looks yellow]) == 0
+            && available_amount($item[jurassic parka]) > 0){
             modes = "parka dilophosaur";
             return if_equip($item[jurassic parka]);
         }
         if (highShiny())
             return "";
-        if (to_int(get_property("_assertYourAuthorityCast")) < 3 && sheriffOutfit()
-            && (my_location() == $location[An octopus's garden] || my_location() == $location[mer-kin gymnasium] || my_location() == $location[the caliginous abyss]))
+        if (sheriffPropsFor(loc, to_int(get_property("_assertYourAuthorityCast")), sheriffOutfit()))
             return "Sheriff moustache,Sheriff badge,Sheriff pistol,";
-        if (to_int(get_property("_chestXRayUsed")) < 3 && have_item($item[Lil' Doctor&trade; bag]))
+        if (to_int(get_property("_chestXRayUsed")) < 3 && available_amount($item[Lil' Doctor&trade; bag]) > 0)
             return "Lil' Doctor™ bag,";
         if ((my_basestat($stat[submoxie]) - 22500) > BCZcost("SweatBulletsCasts"))
             return if_equip($item[blood cubic zirconia]);
         return "";
     }
 
+    string freeKill() {
+        return freeKill(my_location());
+    }
+
     string freeRun() {
-        if (have_effect($effect[Everything Looks Green]) == 0)
+        if (have_effect($effect[Everything Looks Green]) == 0 && available_amount($item[spring shoes]) > 0)
             return if_equip($item[spring shoes]);
         if (available_amount($item[greatest american pants]) > 0 && (get_property("_navelRunaways").to_int() < 3 || (get_property("_navelRunaways").to_int() < 10 && highShiny())) && have_effect($effect[driving waterproofly]) > 0)
             return if_equip($item[greatest american pants]);
@@ -790,20 +1119,37 @@ import <seedfinder/seedfinder.ash>;
             return if_equip($item[V for vivala mask]);
         if (available_amount($item[latte lovers member's mug]) > 0 && get_property("_latteBanishUsed") == false)
             return if_equip($item[latte lovers member's mug]);
-        if (have_familiar($familiar[Pair of Stomping Boots]) && round((familiar_weight($familiar[Pair of Stomping Boots]) + weight_adjustment()/5)) > get_property("_banderRunaways").to_int()){
-            use_familiar($familiar[Pair of Stomping Boots]);
+        // Without Waterproofly the bathysphere's weight loss would leave the Boots unable to run.
+        if (have_familiar($familiar[Pair of Stomping Boots]) && have_effect($effect[Driving Waterproofly]) > 0
+            && bootsRunaways() > get_property("_banderRunaways").to_int()){
+            switchFamiliar($familiar[Pair of Stomping Boots]);
             return "";
         }
         return freeKill();
     }
 
+    string inkBladderGetup(){
+        switchFamiliar($familiar[peace turkey]);
+        return "spring shoes,June cleaver,"+ if_equip($item[kol con 13 snowglobe]);
+    }
+
+    // The bag's Reflex Hammer for the guild test, once Spring Away can't end the fight.
+    string reflexGear() {
+        if (to_int(get_property("_reflexHammerUsed")) >= 3
+            || (have_effect($effect[Everything Looks Green]) == 0 && available_amount($item[spring shoes]) > 0))
+            return "";
+        return if_equip($item[Lil' Doctor&trade; bag]);
+    }
+
     string delay(){
         if (have_item($item[Kramco Sausage-o-Matic&trade;]) && !highShiny())
             return if_equip($item[Kramco Sausage-o-Matic&trade;]) + freeRun();
+        else if (highShiny() && have_item($item[cursed magnifying glass]) && get_property("cursedMagnifyingGlassCount").to_int() < 13)
+            return if_equip($item[cursed magnifying glass]) + freeRun();
         return freeRun();
     }
 
-        int [int] mobiusEncounters = {
+    int [int] mobiusEncounters = {
         0:0,
         1:4,
         2:7,
@@ -851,15 +1197,18 @@ import <seedfinder/seedfinder.ash>;
         return guide && club != $item[none] && item_type(club) == "club" && mainHand != club;
     }
 
-    // Defined with the MP recovery helpers.
-    void maintainerMPHold(boolean own, boolean enforce);
+    boolean slotsHold(item [slot] selection, item it) {
+        foreach sl in selection
+            if (selection[sl] == it)
+                return true;
+        return false;
+    }
 
-    void tempEquipment(string maximizerInput, string itemInput){
+    // Slots for a comma-separated item list. An accessory takes acc1, else the first free of acc2
+    // and acc3, else it is dropped. The maximizer forces one copy per item, so a repeat takes no slot.
+    item [slot] equipSlots(string itemInput, boolean doubleFist, boolean reserveMobius) {
         string [int] itemMap = split_string(itemInput, ",");
         item [slot] equipmentSelection;
-        //Assigning items to slots
-        if (have_equipped($item[Elf Guard SCUBA tank]))
-            cli_execute("unequip Elf Guard SCUBA tank");
         foreach str in itemMap{
             if (itemMap[str] == "")
                 continue;
@@ -867,17 +1216,29 @@ import <seedfinder/seedfinder.ash>;
                 print("String to item mismatch, item is " + itemMap[str] + ", notify fart scauce","red");
                 continue;
             }
-            if (equipmentSelection[itemMap[str].to_item().to_slot()] == $item[none]){
-                equipmentSelection[itemMap[str].to_item().to_slot()] = itemMap[str].to_item(); 
+            // Gear the route only wants when owned. In storage it is left off, not a missing item.
+            if ($items[navel ring of navel gazing, backup camera, Lil' Doctor&trade; bag, mchugelarge left ski] contains to_item(itemMap[str])
+                && available_amount(to_item(itemMap[str])) == 0) {
+                print("Not wearing " + itemMap[str] + ": it isn't on hand.", "blue");
                 continue;
             }
-            if (to_slot(to_item(itemMap[str])) == $slot[weapon] && have_skill($skill[Double-Fisted Skull Smashing])){
+            boolean held = slotsHold(equipmentSelection, to_item(itemMap[str]));
+            if (!held && equipmentSelection[itemMap[str].to_item().to_slot()] == $item[none]){
+                equipmentSelection[itemMap[str].to_item().to_slot()] = itemMap[str].to_item();
+                if (to_slot(to_item(itemMap[str])) == $slot[weapon] && weapon_hands(to_item(itemMap[str])) > 1){
+                    if (equipmentSelection[$slot[off-hand]] != $item[none])
+                        print("Dropping " + equipmentSelection[$slot[off-hand]] + ": " + itemMap[str] + " needs both hands.", "red");
+                    equipmentSelection[$slot[off-hand]] = to_item(itemMap[str]);
+                }
+                continue;
+            }
+            if (!held && to_slot(to_item(itemMap[str])) == $slot[weapon] && doubleFist){
                 if (equipmentSelection[$slot[off-hand]] == $item[none]){
                     equipmentSelection[$slot[off-hand]] = itemMap[str].to_item(); 
                     continue;
                 }
             }
-            if (to_slot(to_item(itemMap[str])) == $slot[acc1]){
+            if (!held && to_slot(to_item(itemMap[str])) == $slot[acc1]){
                 foreach sl in $slots[acc2,acc3]{
                     if (equipmentSelection[sl] == $item[none]){
                         equipmentSelection[sl] = itemMap[str].to_item(); 
@@ -885,7 +1246,7 @@ import <seedfinder/seedfinder.ash>;
                     }
                 }
             }
-            if (highShiny() && MobiusNCReady()){
+            if (reserveMobius && !slotsHold(equipmentSelection, $item[M&ouml;bius ring])){
                 if (equipmentSelection[$slot[acc3]] == $item[none])
                     equipmentSelection[$slot[acc3]] = $item[M&ouml;bius ring];
             }
@@ -893,7 +1254,18 @@ import <seedfinder/seedfinder.ash>;
         // A two-handed weapon leaves no off-hand to fill.
         if (guideRoute() && weapon_hands(equipmentSelection[$slot[weapon]]) > 1)
             remove equipmentSelection[$slot[off-hand]];
+        return equipmentSelection;
+    }
+
+    void tempEquipment(string maximizerInput, string itemInput){
+        if (have_equipped($item[Elf Guard SCUBA tank]))
+            cli_execute("unequip Elf Guard SCUBA tank");
+        item [slot] equipmentSelection = equipSlots(itemInput,
+            have_skill($skill[Double-Fisted Skull Smashing]),
+            highShiny() && MobiusNCReady() && available_amount($item[M&ouml;bius ring]) > 0);
         foreach slo in equipmentSelection{
+            if (slo == $slot[off-hand] && equipmentSelection[slo] == equipmentSelection[$slot[weapon]])
+                continue;
             if (available_amount(equipmentSelection[slo]) == 0)
                 abort("Missing " + equipmentSelection[slo]);
             if (badMaxString(to_string(equipmentSelection[slo])))
@@ -921,8 +1293,6 @@ import <seedfinder/seedfinder.ash>;
         }
         if (modes != "")
             cli_execute(modes);
-        // The new gear moves max MP, which the recovery target is a fraction of.
-        maintainerMPHold(false, false);
     }
 
 // Quest Related Functions
@@ -942,6 +1312,18 @@ import <seedfinder/seedfinder.ash>;
             if (m.find())
                 append(buf, to_string(m.group(1)));
         }
+        return to_string(buf);
+    }
+
+    string oreSquare(int x_coor, int y_coor){
+        buffer buf;
+        int nums = (8 * y_coor) + (x_coor);
+        matcher m = create_matcher(
+            "#" + nums + "<img src=\"[^\"]*/([^\"]+)\\.gif\"",
+            get_property("mineLayout3")
+        );
+        if (m.find())
+            append(buf, to_string(m.group(1)));
         return to_string(buf);
     }
 
@@ -967,7 +1349,7 @@ import <seedfinder/seedfinder.ash>;
 
         // Try preferred spots first
         foreach str in $strings[(3\,6),(3\,5),(3\,4),(3\,3),(3\,2),(2\,2),(4\,2),(5\,2)] {
-            if (!contains_text(itzmine, "Open Cavern " + str)) {
+            if (!contains_text(itzmine, "Open Cavern " + str)){
                 matcher open_spot = create_matcher("(\\d),(\\d)", str);
                 if (open_spot.find()) {
                     x_coor = to_int(open_spot.group(1));
@@ -979,8 +1361,8 @@ import <seedfinder/seedfinder.ash>;
         }
 
         // Then the best ranked promising chunk.
+        int best = -1;
         if (num == 0) {
-            int best = -1;
             while (mining_spot.find()) {
                 x_coor = to_int(mining_spot.group(1));
                 y_coor = to_int(mining_spot.group(2));
@@ -988,6 +1370,22 @@ import <seedfinder/seedfinder.ash>;
                 if (rank >= 0 && (best < 0 || rank < best)) {
                     best = rank;
                     num = (8 * y_coor) + x_coor;
+                }
+            }
+        }
+
+        // Without a clean chunk above row 4, an edge chunk beside a matching pair of squares comes first.
+        if (num == 0 || best >= 2) {
+            mining_spot.reset();
+            while (mining_spot.find()){
+                x_coor = to_int(mining_spot.group(1));
+                y_coor = to_int(mining_spot.group(2));
+                if (x_coor == 1 && y_coor == 2 && oreSquare(2,2) == oreSquare(3,2)){
+                    num = (8 * y_coor) + x_coor;
+                    break;
+                } else if (x_coor == 6 && y_coor == 2 && oreSquare(5,2) == oreSquare(4,2)){
+                    num = (8 * y_coor) + x_coor;
+                    break;
                 }
             }
         }
@@ -999,6 +1397,331 @@ import <seedfinder/seedfinder.ash>;
         if (num == 0)
             abort("Generic mining did not find teflon ore, mine manually. TIP: the ores show up in adjacent veins of 5.");
         return num;
+    }
+
+// ─── MINE SOLVER ──────────────────────────────────────────────────────────────
+// ASH port of minesolver.ts. A wall is 6x6 with 12 ore in rows 1-4: one 4-cell connected
+// vein each of teflon, velcro and vinyl, plus 7 or 8 duds (cave-ins, meat, aquamarine)
+// among the other 24 squares. Every vein placement that fits what we have seen is weighed,
+// and we dig the exposed square with the best teflon odds, counting what it leads to.
+// Cell index is (row-1)*6 + (col-1), row 1 the top; KoL's square number is row*8 + col.
+// Rows 1-4 fit in a 24-bit mask.
+
+record mineMasks {
+    int twinkle;    // rows 1-4 twinkles still undug
+    int blocked;    // rows 1-4 squares no ore can be on
+    int teflon;
+    int velcro;
+    int vinyl;
+    int unknown;    // rows 1-4 squares we cannot see into
+    int knownDud;   // whole wall: undug twinkles plus dug duds
+    int knownPlain; // whole wall: squares known to hold nothing
+};
+
+record veinFit {
+    int mask;
+    float weight;
+    int covered;    // how many visible twinkles this vein accounts for
+};
+
+int [int] veinMasks;
+int veinRow4Mask;
+
+    // base^n for small non-negative n.
+    float minePow(float base, int n){
+        float r = 1.0;
+        for i from 1 upto n
+            r = r * base;
+        return r;
+    }
+
+    // Set bits in a mask.
+    int maskBits(int mask){
+        int n;
+        int m = mask;
+        while (m != 0){
+            m = m & (m - 1);
+            n += 1;
+        }
+        return n;
+    }
+
+    // C(n, k), 0 outside the triangle.
+    float mineChoose(int n, int k){
+        if (k < 0 || n < 0 || k > n)
+            return 0.0;
+        float r = 1.0;
+        for i from 1 upto k
+            r = r * (n - k + i) / i;
+        return to_float(round(r));
+    }
+
+    // The orthogonal neighbours of a cell on a cols x rows grid.
+    int [int] mineNeighbors(int idx, int cols, int rows){
+        int [int] out;
+        int col = idx % cols;
+        int row = idx / cols;
+        if (col > 0) out[count(out)] = idx - 1;
+        if (col < cols - 1) out[count(out)] = idx + 1;
+        if (row > 0) out[count(out)] = idx - cols;
+        if (row < rows - 1) out[count(out)] = idx + cols;
+        return out;
+    }
+
+    // True when the cells of mask form one connected vein within rows 1-4.
+    boolean veinConnected(int mask, int first){
+        int seen = 1 << first;
+        int [int] stack = {0: first};
+        int top = 1;
+        while (top > 0){
+            top -= 1;
+            int i = stack[top];
+            foreach k, n in mineNeighbors(i, 6, 4){
+                int bit = 1 << n;
+                if ((mask & bit) != 0 && (seen & bit) == 0){
+                    seen = seen | bit;
+                    stack[top] = n;
+                    top += 1;
+                }
+            }
+        }
+        return seen == mask;
+    }
+
+    // Fills veinMasks with every connected 4-cell vein in rows 1-4, once per session.
+    void buildVeinMasks(){
+        if (count(veinMasks) > 0)
+            return;
+        for i from 18 upto 23
+            veinRow4Mask = veinRow4Mask | (1 << i);
+        for a from 0 upto 20
+            for b from a + 1 upto 21
+                for c from b + 1 upto 22
+                    for d from c + 1 upto 23{
+                        int mask = (1 << a) | (1 << b) | (1 << c) | (1 << d);
+                        if (veinConnected(mask, a))
+                            veinMasks[count(veinMasks)] = mask;
+                    }
+    }
+
+    // What each of the 36 squares looks like to us: unknown, twinkle, rock, dud, or an ore.
+    // state is mafia's mineState3, layout its mineLayout3 (what each dug square held).
+    string [int] mineObserve(string state, string layout, boolean detection){
+        string [int] dug;
+        matcher m = create_matcher("#(\\d+)<img src=\"[^\"]*/([a-z0-9]+)\\.gif\"", layout);
+        while (m.find()){
+            int which = to_int(m.group(1));
+            int col = which % 8;
+            int row = which / 8;
+            if (row < 1 || row > 6 || col < 1 || col > 6)
+                continue;
+            string img = m.group(2);
+            string content = "dud";
+            if (contains_text(img, "teflon")) content = "teflon";
+            else if (contains_text(img, "velcro")) content = "velcro";
+            else if (contains_text(img, "vinyl")) content = "vinyl";
+            dug[(row - 1) * 6 + (col - 1)] = content;
+        }
+        string [int] obs;
+        for i from 0 upto 35{
+            string ch = char_at(state, i);
+            if (ch == "o"){
+                obs[i] = (dug contains i) ? dug[i] : "rock";
+            } else if (ch == "*"){
+                obs[i] = "twinkle";
+            } else {
+                // A plain square is only known plain if a twinkle there would have shown.
+                boolean exposed = detection || i / 6 == 5;
+                foreach k, n in mineNeighbors(i, 6, 6)
+                    if (char_at(state, n) == "o")
+                        exposed = true;
+                obs[i] = exposed ? "rock" : "unknown";
+            }
+        }
+        return obs;
+    }
+
+    // Folds the observation into bitmasks and counts.
+    mineMasks mineMasksOf(string [int] obs){
+        mineMasks mk;
+        foreach i, status in obs{
+            int bit = i < 24 ? (1 << i) : 0;
+            switch (status){
+                case "twinkle":
+                    mk.twinkle = mk.twinkle | bit;
+                    mk.knownDud += 1;
+                    break;
+                case "dud":
+                    mk.blocked = mk.blocked | bit;
+                    mk.knownDud += 1;
+                    break;
+                case "rock":
+                    mk.blocked = mk.blocked | bit;
+                    mk.knownPlain += 1;
+                    break;
+                case "unknown":
+                    mk.unknown = mk.unknown | bit;
+                    break;
+                case "teflon":
+                    mk.teflon = mk.teflon | bit;
+                    break;
+                case "velcro":
+                    mk.velcro = mk.velcro | bit;
+                    break;
+                case "vinyl":
+                    mk.vinyl = mk.vinyl | bit;
+                    break;
+            }
+        }
+        return mk;
+    }
+
+    // Placements of one ore that fit the wall, with the row-4 prior (ore is rare there).
+    veinFit [int] veinFits(string ore, mineMasks mk){
+        int must;
+        if (ore == "teflon") must = mk.teflon;
+        else if (ore == "velcro") must = mk.velcro;
+        else must = mk.vinyl;
+        int forbidden = mk.blocked | ((mk.teflon | mk.velcro | mk.vinyl) ^ must);
+        // Without detection an ore square may still be unknown; otherwise it must twinkle.
+        int allowed = mk.twinkle | mk.unknown | must;
+        veinFit [int] out;
+        foreach k, mask in veinMasks{
+            if ((mask & must) != must) continue;
+            if ((mask & forbidden) != 0) continue;
+            if ((mask & ~allowed) != 0) continue;
+            veinFit f;
+            f.mask = mask;
+            f.weight = minePow(0.2, maskBits(mask & veinRow4Mask));
+            f.covered = maskBits(mask & mk.twinkle);
+            out[count(out)] = f;
+        }
+        return out;
+    }
+
+    // Ways the duds can sit when the three veins cover `covered` visible twinkles:
+    // 8 duds (with the aquamarine) or 7, weighted evenly.
+    float dudWays(mineMasks mk, int covered){
+        int knownDuds = mk.knownDud - covered;
+        int free = 36 - 12 - knownDuds - mk.knownPlain;
+        return 0.5 * mineChoose(free, 8 - knownDuds) + 0.5 * mineChoose(free, 7 - knownDuds);
+    }
+
+    // P(teflon) for each of the 24 ore squares. Empty when no placement fits the wall.
+    float [int] teflonPosterior(string [int] obs){
+        buildVeinMasks();
+        mineMasks mk = mineMasksOf(obs);
+        veinFit [int] tFits = veinFits("teflon", mk);
+        veinFit [int] vFits = veinFits("velcro", mk);
+        veinFit [int] wFits = veinFits("vinyl", mk);
+        float [int] ways;
+        for c from 0 upto 12
+            ways[c] = dudWays(mk, c);
+        // The vinyl sum depends only on the teflon|velcro union, so it is kept per union.
+        float [int, int] vinylSums;
+        boolean [int] vinylDone;
+        float [int] perCell;
+        float mass = 0.0;
+        foreach ti, t in tFits{
+            float rest = 0.0;
+            foreach vi, v in vFits{
+                if ((v.mask & t.mask) != 0) continue;
+                int both = t.mask | v.mask;
+                if (!(vinylDone contains both)){
+                    vinylDone[both] = true;
+                    foreach wi, w in wFits
+                        if ((w.mask & both) == 0)
+                            vinylSums[both, w.covered] += w.weight;
+                }
+                float inner = 0.0;
+                for cw from 0 upto 4{
+                    float s = vinylSums[both, cw];
+                    if (s == 0.0) continue;
+                    inner += s * ways[t.covered + v.covered + cw];
+                }
+                rest += v.weight * inner;
+            }
+            if (rest == 0.0) continue;
+            float weight = t.weight * rest;
+            mass += weight;
+            for i from 0 upto 23
+                if ((t.mask & (1 << i)) != 0)
+                    perCell[i] += weight;
+        }
+        float [int] teflon;
+        if (mass <= 0.0)
+            return teflon;
+        for i from 0 upto 23
+            teflon[i] = perCell[i] / mass;
+        return teflon;
+    }
+
+    // The exposed undug square to dig, as KoL's square number, or 0 when no placement fits.
+    // Greedy on P(teflon), with every other square's odds added at 0.5^(extra digs to reach it).
+    int solvedMineSquare(string state, string layout, boolean detection){
+        if (length(state) != 36)
+            return 0;
+        float [int] p = teflonPosterior(mineObserve(state, layout, detection));
+        if (count(p) == 0)
+            return 0;
+        int best = -1;
+        float bestScore;
+        float bestP;
+        for d from 0 upto 35{
+            if (char_at(state, d) == "o") continue;
+            boolean exposed = d / 6 == 5;
+            foreach k, n in mineNeighbors(d, 6, 6)
+                if (char_at(state, n) == "o")
+                    exposed = true;
+            if (!exposed) continue;
+            // Digs needed to open each undug square by way of d.
+            int [int] digs;
+            digs[d] = 1;
+            int [int] queue = {0: d};
+            int head = 0;
+            int tail = 1;
+            while (head < tail){
+                int i = queue[head];
+                head += 1;
+                foreach k, n in mineNeighbors(i, 6, 6){
+                    if (char_at(state, n) == "o" || (digs contains n)) continue;
+                    digs[n] = digs[i] + 1;
+                    queue[tail] = n;
+                    tail += 1;
+                }
+            }
+            float score = 0.0;
+            foreach s, steps in digs
+                if (s < 24)
+                    score += p[s] * minePow(0.5, steps - 1);
+            float pd = d < 24 ? p[d] : 0.0;
+            if (best < 0 || score > bestScore || (score == bestScore && pd > bestP)){
+                best = d;
+                bestScore = score;
+                bestP = pd;
+            }
+        }
+        if (best < 0)
+            return 0;
+        return 8 * (best / 6 + 1) + (best % 6 + 1);
+    }
+
+    // Next Anemone Mine square: the two fixed openers up column 3, then the solver,
+    // then mineNum()'s fixed order if no vein layout fits the wall.
+    int solvedMineNum(){
+        visit_url("mining.php?mine=3");
+        string state = get_property("mineState3");
+        if (length(state) != 36)
+            return mineNum();
+        if (char_at(state, 32) != "o")
+            return 51;  // (3,6)
+        if (char_at(state, 26) != "o")
+            return 43;  // (3,5)
+        int which = solvedMineSquare(state, get_property("mineLayout3"), have_effect($effect[Object Detection]) > 0);
+        if (which > 0)
+            return which;
+        print("No vein layout fits this wall; falling back to the fixed dig order.", "red");
+        return mineNum();
     }
 
     int delevelers(){
@@ -1043,11 +1766,13 @@ import <seedfinder/seedfinder.ash>;
     int seedPossSaid = -1;
 
     void dreadSeedCheck(){
+        if (!seedfinderSafe())
+            return;
         int seeds = seedPoss();
         if (seeds == 1){
             for x from 1 to 8{
                 if (get_property("dreadScroll" + x) == 0){
-                    SeedData[int] possibleSeeds=find_seeds();
+                    SeedData[int] possibleSeeds=knownSeeds();
                     foreach idx, seed in possibleSeeds 
                         set_property("dreadScroll" + x,possibleSeeds[idx].dreadscroll[x-1]);
                 }
@@ -1187,9 +1912,14 @@ import <seedfinder/seedfinder.ash>;
         return answers;
     }
 
+    // Seeds for the dreadscroll hunt. Off the guide route, empty while seedfinderSafe() is false.
+    SeedData[int] dreadSeeds() {
+        return guideRoute() ? find_seeds() : knownSeeds();
+    }
+
     // seedfinder's dreadscroll answers, one entry per seed.
     string [int] dreadSeedAnswers() {
-        SeedData[int] seeds = find_seeds();
+        SeedData[int] seeds = dreadSeeds();
         string [int] list;
         foreach idx, data in seeds
             list[count(list)] = seedAnswers(data);
@@ -1289,7 +2019,7 @@ import <seedfinder/seedfinder.ash>;
             set_property("dreadScroll" + x, char_at(clues, x - 1));
         string tried = get_property("_utsDreadTriedSeeds");
         string rejected = get_property("dreadScrollGuesses") + "," + dreadAscList(get_property("utsDreadRejected"), my_ascensions());
-        SeedData[int] seeds = find_seeds();
+        SeedData[int] seeds = dreadSeeds();
         string [int] fits;
         int [string] seedOf;
         foreach idx, data in seeds {
@@ -1416,24 +2146,29 @@ import <seedfinder/seedfinder.ash>;
 
 //Non-equipment iotm related functions
     boolean parkaForceAvailable(){
-        if (have_item($item[jurassic parka]) && to_int(get_property("_spikolodonSpikeUses")) < 5)
+        if (available_amount($item[jurassic parka]) > 0 && to_int(get_property("_spikolodonSpikeUses")) < 5)
             return true;
         return false;
     }
 
     boolean leftSkiAvailable(){
-        if (have_item($item[mchugelarge left ski]) && to_int(get_property("_mcHugeLargeAvalancheUses")) < 3)
+        if (available_amount($item[mchugelarge left ski]) > 0 && to_int(get_property("_mcHugeLargeAvalancheUses")) < 3)
             return true;
         return false;
     }
 
     boolean doSWord(){
+        // -100fam: only worth planning around if the Sword is the locked familiar.
+        if (lockFamiliar && my_familiar() != $familiar[Sword of S Words])
+            return false;
         if (have_familiar($familiar[Sword of S Words]) && to_int(get_property("swordOfSWordsMonster")) == 776){
             if (highShiny() && item_amount($item[sea lasso]) < 7)
                 return true;
-            if (!have_item($item[closed-circuit pay phone]) && item_amount($item[sea lasso]) < 4)
+            if (available_amount($item[closed-circuit pay phone]) == 0 && item_amount($item[sea lasso]) < 4)
                 return true;
         }
+        if (to_int(get_property("swordOfSWordsMonster")) == 763)
+            return true;
         return false;
     }
     
@@ -1492,7 +2227,7 @@ import <seedfinder/seedfinder.ash>;
         $location[The Haunted Pantry]:                  145,
         $location[The Overgrown Lot]:                   1752,
         $location[The Coral Corral]:                    775,   // sea cow
-        $location[The Marinara Trench]:                 762,
+        $location[The Marinara Trench]:                 763,
         $location[Anemone Mine]:                        765,
         $location[The Dive Bar]:                        768,
         $location[Cyberzone 1]:                         2458,
@@ -1506,6 +2241,9 @@ import <seedfinder/seedfinder.ash>;
 
 // Something about cheatsheetsand peridot
 int zoneTarget(location loc) {
+    // The guide route hunts the Trench's diving belle for the comb jelly.
+    if (loc == $location[The Marinara Trench] && guideRoute() && item_amount($item[comb jelly]) == 0)
+        return 762;
     if (loc == $location[mer-kin elementary school] && cheatsheetsNeeded())
         return 852;   // Mer-kin monitor
     if (wantedMonster contains loc)
@@ -1521,7 +2259,7 @@ boolean [monster] haveLocketMonster = get_locket_monsters();
 // progress gates on wins or turns spent (the outpost lockkey).
 
 boolean saberReady() {
-    return have_item($item[Fourth of May Cosplay Saber])
+    return available_amount($item[Fourth of May Cosplay Saber]) > 0
         && get_property("_saberForceUses").to_int() < 5;
 }
 
@@ -1573,6 +2311,167 @@ boolean seaCowNeeded() {
     if (item_amount($item[sea cowbell]) < 3)
         return true;
     return false;
+}
+
+// Underwater breathing that leaves the hat and pants slots to the lasso trainer.
+boolean breathesWithTrainer() {
+    foreach ef in $effects[Driving Waterproofly, Hyperoxygenated Blood, Mer-kinny Flavor,
+        Oxygenated Blood, Pneumatic, Pumped Stomach, Really Deep Breath]
+        if (have_effect(ef) > 0)
+            return true;
+    foreach it in $items[Elf Guard SCUBA tank, old SCUBA tank, makeshift SCUBA gear]
+        if (available_amount(it) > 0 && can_equip(it))
+            return true;
+    return false;
+}
+
+// Path 55 trains the lasso in Outpost item-drop fights once both trainer pieces exist.
+boolean outpostLassoTraining() {
+    return my_path().id == 55 && !highShiny()
+        && to_int(get_property("lassoTrainingCount")) < 20
+        && get_property("merkinLockkeyMonster") == ""
+        && item_amount($item[sea lasso]) > 0
+        && available_amount($item[sea cowboy hat]) > 0 && can_equip($item[sea cowboy hat])
+        && available_amount($item[sea chaps]) > 0 && can_equip($item[sea chaps])
+        && breathesWithTrainer();
+}
+
+// ─── LEGENDARY ACORNDION ──────────────────────────────────────────────────────
+boolean acorndionWorn() {
+    return have_equipped($item[legendary acorndion]);
+}
+
+// One Outpost fight in the Acorndion plants a Refrain, so sea cows join the delay pool.
+boolean acornOutpostWanted() {
+    return my_path().id == 55
+        && get_property("uts_acornOutpost") == "true"
+        && available_amount($item[legendary acorndion]) > 0
+        && (get_property("_utsAcornOutpost") == "" || get_property("_utsAcornOutpost") == "dressed")
+        && seaCowNeeded()
+        && $location[The Mer-Kin Outpost].turns_spent < 20
+        && my_maxmp() >= 11;
+}
+
+// The fight acornOutpostDress() prepared, marked by plantAcorn() or acornBanish() at its start.
+boolean acornPlantFight() {
+    return acorndionWorn() && get_property("_utsAcornFight") != ""
+        && get_property("_utsAcornFight") == get_property("_lastCombatStarted");
+}
+
+// CCS: casts the planting Refrain once, only in a fight dressed for it. The pref moves on first so no later round recasts.
+void plantAcorn(string page_text) {
+    if (current_round() == 0 || my_location() != $location[The Mer-Kin Outpost]
+        || !acorndionWorn() || get_property("_utsAcornOutpost") != "dressed")
+        return;
+    set_property("_utsAcornOutpost", "tried");
+    set_property("_utsAcornFight", get_property("_lastCombatStarted"));
+    buffer cast;
+    if (my_mp() < 11) {
+        print("Acorndion worn in the Outpost with " + my_mp() + " MP, no Refrain.", "red");
+        // Later fights retry, three fights in all.
+        int misses = to_int(get_property("_utsAcornMpMisses")) + 1;
+        set_property("_utsAcornMpMisses", to_string(misses));
+        set_property("_utsAcornOutpost", misses < 3 ? "" : "lowmp");
+        return;
+    }
+    if (have_skill($skill[Bawdy Refrain]))
+        cast = use_skill($skill[Bawdy Refrain]);
+    else if (contains_text(page_text, "value=\"7604\"") || contains_text(page_text, "Juvenile Refrain"))
+        cast = use_skill($skill[Juvenile Refrain]);
+    else {
+        print("Acorndion worn in the Outpost but no Refrain on the fight page.", "red");
+        set_property("_utsAcornOutpost", "noskill");
+        return;
+    }
+    set_property("_utsAcornOutpost", "planted");
+    print("Outpost acorn: Refrain cast.", "blue");
+}
+
+// The Outpost natives the Acorndion banishes. The healer stays for its prayerbeads.
+boolean acornBanishTarget(monster mob) {
+    return $monsters[Mer-kin burglar, Mer-kin raider] contains mob && !is_banished(mob)
+        && !contains_text(get_property("_utsAcornBanished"), to_string(mob));
+}
+
+// These routes farm pristine scales with the Monodent in item-drop Outpost fights.
+boolean outpostFarmsScales() {
+    return my_familiar() != $familiar[Sword of S Words]
+        && (highShiny() || available_amount($item[closed-circuit pay phone]) == 0 || lowShiny())
+        && available_amount($item[pristine fish scale]) < 6;
+}
+
+// After the Refrain, Outpost fights stay in the Acorndion until each target has met one Chiasso.
+boolean acornBanishWanted() {
+    if (my_path().id != 55 || get_property("uts_acornOutpost") != "true"
+        || available_amount($item[legendary acorndion]) == 0
+        || get_property("_utsAcornOutpost") != "planted"
+        || contains_text(get_property("_utsAcornBanished"), "stop")
+        || !seaCowNeeded() || $location[The Mer-Kin Outpost].turns_spent >= 20
+        || my_maxmp() < 8 || outpostFarmsScales())
+        return false;
+    return acornBanishTarget($monster[Mer-kin burglar]) || acornBanishTarget($monster[Mer-kin raider]);
+}
+
+// CCS: in a fight dressed for banishing, casts Chiasso (Concerto for an AT) once on each target.
+void acornBanish(string page_text) {
+    if (current_round() == 0 || my_location() != $location[The Mer-Kin Outpost]
+        || !acorndionWorn() || get_property("_utsAcornBanishDress") != "dressed")
+        return;
+    set_property("_utsAcornBanishDress", "fought");
+    set_property("_utsAcornFight", get_property("_lastCombatStarted"));
+    if (!acornBanishTarget(last_monster()))
+        return;
+    if (my_mp() < 8) {
+        print("Acorndion worn against a " + last_monster() + " with " + my_mp() + " MP, no Chiasso.", "red");
+        return;
+    }
+    set_property("_utsAcornBanished", get_property("_utsAcornBanished") + last_monster() + ",");
+    buffer cast;
+    if (have_skill($skill[Concerto de los Muertos]))
+        cast = use_skill($skill[Concerto de los Muertos]);
+    else if (contains_text(page_text, "value=\"7603\"") || contains_text(page_text, "Chiasso de los Muertos"))
+        cast = use_skill($skill[Chiasso de los Muertos]);
+    else {
+        print("Acorndion worn in the Outpost but no Chiasso on the fight page.", "red");
+        set_property("_utsAcornBanished", get_property("_utsAcornBanished") + "stop,");
+        return;
+    }
+    print("Outpost acorn: banish cast on the " + last_monster() + ".", "blue");
+}
+
+// The monster the crystal ball has locked into the Coral Corral, or none.
+monster corralPrediction() {
+    foreach i, entry in split_string(get_property("crystalBallPredictions"), "\\|") {
+        string [int] part = split_string(entry, ":");
+        if (count(part) >= 3 && part[1] == "The Coral Corral")
+            return to_monster(part[2]);
+    }
+    return $monster[none];
+}
+
+// Before the tame, the crystal ball has locked the Corral onto a monster other than the seahorse.
+boolean corralLockToBreak() {
+    monster mob = corralPrediction();
+    return get_property("seahorseName") == "" && mob != $monster[none] && mob != $monster[wild seahorse]
+        && available_amount($item[miniature crystal ball]) > 0;
+}
+
+// seahorseTaming() puts the crystal ball on in the Corral only alongside the August scepter.
+boolean corralWearsBall() {
+    return have_item($item[august scepter]) && available_amount($item[miniature crystal ball]) > 0;
+}
+
+// Enough Shadow Affinity for a dodge: two fights, or one when the Rift already holds a prediction to meet.
+boolean riftDodgeAffinity() {
+    int left = have_effect($effect[shadow affinity]);
+    return left >= 2 || (left == 1 && contains_text(get_property("crystalBallPredictions"), ":Shadow Rift"));
+}
+
+// The Rift wears the crystal ball while it is clearing a Corral lock, and the toy Cupid bow otherwise.
+string riftFamiliarGear() {
+    if (corralLockToBreak())
+        return if_equip($item[miniature crystal ball]);
+    return if_equip($item[toy cupid bow]);
 }
 
 boolean prayerbeadsShort() {
@@ -1654,7 +2553,7 @@ boolean stillWanted(item it) {
         break;
     case $item[Mer-kin knucklebone]:
         // The guide route reads one for dreadscroll clue 4.
-        return guideRoute() && item_amount($item[Mer-kin knucklebone]) == 0 && dreadClueWanted(dreadSeedAnswers(), 4);
+        return guideRoute() && item_amount($item[Mer-kin knucklebone]) == 0 && seedfinderSafe() && dreadClueWanted(dreadSeedAnswers(), 4);
     case $item[Mer-kin digpick]:
         // Only the low IOTM route mines the teflon ore with a dropped digpick.
         return guideRoute() && available_amount($item[Mer-kin digpick]) == 0
@@ -1665,8 +2564,9 @@ boolean stillWanted(item it) {
         if (guideRoute())
             return get_property("corralUnlocked") == "true"
                 && healscrollSurplus(item_amount($item[Mer-kin healscroll]) + 1, get_property("yogUrtDefeated") == "true",
-                    dreadClueWanted(dreadSeedAnswers(), 2)) == 0;
-        break;
+                    seedfinderSafe() && dreadClueWanted(dreadSeedAnswers(), 2)) == 0;
+        // One held covers the next use, and healers keep dropping them.
+        return item_amount($item[Mer-kin healscroll]) == 0;
     case $item[Mer-kin lipstick]:
         return lipstickWanted(guideRoute(), colosseumRoute(false), to_int(get_property("lastColosseumRoundWon")),
             item_amount($item[Mer-kin lipstick]), have_effect($effect[Red Around the Gills]));
@@ -1679,7 +2579,7 @@ boolean stillWanted(item it) {
 // ─── THE FORCE BUDGET ─────────────────────────────────────────────────────────
 // 5 saber forces, 2 alloted for unholy diver
 int saberChargesLeft() {
-    if (!have_item($item[Fourth of May Cosplay Saber]))
+    if (available_amount($item[Fourth of May Cosplay Saber]) == 0)
         return 0;
     return 5 - get_property("_saberForceUses").to_int();
 }
@@ -1785,9 +2685,10 @@ boolean healerForce(monster mob, string page_text) {
 }
 
 string healerSaber() {
+    if (highShiny()) return "";
     if (prayerbeadsShort()
         && forcesAfterDiver() > 0
-        && have_item($item[Fourth of May Cosplay Saber]))
+        && available_amount($item[Fourth of May Cosplay Saber]) > 0)
         return "Fourth of May Cosplay Saber,";
     return "";
 }
@@ -1851,7 +2752,7 @@ void duplicateMonster(monster mob, string page_text) {
         || (mob == $monster[sea cow] && seaCowNeeded() && !diverHuntActive())
         || (mob == $monster[Mer-kin monitor] && cheatsheetsNeeded())
         || (mob == $monster[unholy diver] && !diverPartsComplete()
-            && !have_item($item[Fourth of May Cosplay Saber]));
+            && available_amount($item[Fourth of May Cosplay Saber]) == 0);
     if (!wanted)
         return;
     if (!contains_text(page_text, "Duplicate"))
@@ -1864,7 +2765,7 @@ void duplicateMonster(monster mob, string page_text) {
 // Take only the daily free pill -- the rest cost spleen the diet needs.
 // `pill` is a mafia pillkeeper keyword, not a pill name.
 void pillKeeper(string pill) {
-    if (!have_item($item[Eight Days a Week Pill Keeper]))
+    if (available_amount($item[Eight Days a Week Pill Keeper]) == 0)
         return;
     if (get_property("_freePillKeeperUsed") != "false")
         return;
@@ -1876,7 +2777,7 @@ void pillKeeper(string pill) {
 // Pinned to the back slot so Become a Bat stays castable; all 10 daily form
 // uses go to the bat.
 boolean cloakeReady() {
-    return have_item($item[vampyric cloake])
+    return available_amount($item[vampyric cloake]) > 0
         && get_property("_vampyreCloakeFormUses").to_int() < 10;
 }
 
@@ -2023,19 +2924,19 @@ void professorFamiliar() {
     // nothing, so keep the better drop familiar out.
     if (diverHuntActive()) {
         if (!diverForceReady())
-            use_familiar($familiar[Pocket Professor]);
+            switchFamiliar($familiar[Pocket Professor]);
         return;
     }
     // Corral: once the Force budget there is spent, lecture copies of the sea
     // cow are the next cheapest source of leather and cowbells.
     if (seaCowNeeded() && forcesAfterHealer() <= 0) {
-        use_familiar($familiar[Pocket Professor]);
+        switchFamiliar($familiar[Pocket Professor]);
         return;
     }
     // Otherwise the route still wants a familiar with good item drop while the
     // professor's lecture copies are still free.
     if (!have_familiar($familiar[Chest Mimic]))
-        use_familiar($familiar[Pocket Professor]);
+        switchFamiliar($familiar[Pocket Professor]);
 }
 
 void lectureOnRelativity(monster mob, string page_text) {
@@ -2246,8 +3147,7 @@ void feelNostalgic(monster mob, string page_text) {
 
 // ─── LIL' DOCTOR BAG: OTOSCOPE ────────────────────────────────────────────────
 // freeKill() equips the bag for Chest X-Ray; Otoscope rides along, cast
-// early so free_kill() cannot end the fight first. Reflex Hammer is wired
-// into free_run() with the other banishes.
+// early so free_kill() cannot end the fight first.
 void otoscope(monster mob, string page_text) {
     // A fight the saber is about to Force has its drops forced anyway; the
     // +200% would be a wasted charge.
@@ -2275,11 +3175,11 @@ int NCForceEstimate(){
     // Counts remaining CHARGES, not ownership.
     if (have_item($item[Apriling band tuba]))
         force += max(0, 3 - to_int(get_property("_aprilBandTubaUses")));
-    if (have_item($item[McHugeLarge left ski]))
+    if (available_amount($item[McHugeLarge left ski]) > 0)
         force += max(0, 3 - to_int(get_property("_mcHugeLargeAvalancheUses")));
-    if (have_item($item[Cincho de Mayo]))
+    if (available_amount($item[Cincho de Mayo]) > 0)
         force += min(3, 1 + max(0, total_free_rests() - to_int(get_property("timesRested"))) / 2);
-    if (have_item($item[Jurassic Parka]))
+    if (available_amount($item[Jurassic Parka]) > 0)
         force += max(0, 5 - to_int(get_property("_spikolodonSpikeUses")));
     return force;
 }
@@ -2302,19 +3202,22 @@ void sourceEnhance() {
 // UnderTheSea.ash and UnderTheSeaCCS.ash can share a single helper module.
 
 void cargoPocket() {
-    if (available_amount($item[Cargo Cultist Shorts]) == 0 || get_property("_cargoPocketEmptied") == "true")
+    if (guideRoute() && (available_amount($item[Cargo Cultist Shorts]) == 0 || get_property("_cargoPocketEmptied") == "true"))
         return;
     // Comma-delimited match so a pocket number cannot match inside another.
     if (contains_text("," + get_property("cargoPocketsEmptied") + ",", ",494,"))
         return;
     step("Cargo shorts: opening pocket 494");
-    if (!cli_execute("cargo pick 494"))
+    // Off the guide route the pocket is only described, not picked.
+    if (!guideRoute())
+        cli_execute("cargo pocket 494");
+    else if (!cli_execute("cargo pick 494"))
         print("Couldn't pick pocket 494 of the " + $item[Cargo Cultist Shorts] + ".", "red");
 }
 
 // ─── KREMLIN'S GREATEST BRIEFCASE ─────────────────────────────────────────────
 // Driven through Ezandora's Briefcase script, which owns the dial, handle
-// and tab state machine; "briefcase buff item" clicks until Items Are
+// and tab state machine; "Briefcase buff item" clicks until Items Are
 // Forever lands.
 void briefcase() {
     if (!have_item($item[Kremlin's Greatest Briefcase]))
@@ -2328,7 +3231,7 @@ void briefcase() {
         return;
     if (get_property("_kgbClicksUsed").to_int() >= 22)
         return;
-    cli_execute("briefcase buff item");
+    cli_execute("Briefcase buff item");
 }
 
 // ─── NONCOMBAT FORCER ─────────────────────────────────────────────────────────
@@ -2386,18 +3289,18 @@ void guideForceNC() {
 
 void NCforce() {
     if (get_property("noncombatForcerActive") != "true") {
-        if (have_item($item[apriling band helmet]) && get_property("_aprilBandTubaUses").to_int() < 3 && have_item($item[Apriling band tuba])) {
+        if (available_amount($item[apriling band helmet]) > 0 && get_property("_aprilBandTubaUses").to_int() < 3 && have_item($item[Apriling band tuba])) {
             cli_execute("aprilband play tuba");
         // Enter the Cincho branch only if it can actually fire -- either
         // enough cinch already, or free rests left to restore it.
-        } else if (have_item($item[Cincho de Mayo])
+        } else if (available_amount($item[Cincho de Mayo]) > 0
             && (get_property("_cinchUsed").to_int() <= 40
                 || (get_property("timesRested").to_int() < total_free_rests() && !restWouldCostFury()))){
             while (get_property("_cinchUsed").to_int() > 40
                 && get_property("timesRested").to_int() < total_free_rests() && !restWouldCostFury()) {
                 // The helmet sweetens the rest but is optional; equipping it
                 // unowned hard-errors.
-                if (have_item($item[Apriling band helmet]))
+                if (available_amount($item[Apriling band helmet]) > 0)
                     cli_execute("unequip hat; equip apriling band helmet");
                 cli_execute("camp rest free");
             }
@@ -2405,23 +3308,24 @@ void NCforce() {
                 equip($slot[acc3], $item[cincho de mayo]);
                 use_skill($skill[Cincho: Fiesta Exit]);
             }
-        } else if (have_item($item[Eight Days a Week Pill Keeper])
+        } else if (available_amount($item[Eight Days a Week Pill Keeper]) > 0
             && get_property("_freePillKeeperUsed") == "false") {
             // Sneakisol has Clara's bell's noncombat-forcing behaviour and is
             // free, so it comes before anything that costs a pull. If the free
             // pill already went on Fidoxene this call is a no-op.
             pillKeeper("free noncombat");
-        } else if (guideRoute() && !have_item($item[mchugelarge duffel bag]) && !have_item($item[jurassic parka])
-            && !have_item($item[allied radio backpack])) {
+        } else if (guideRoute() && available_amount($item[mchugelarge duffel bag]) == 0 && available_amount($item[jurassic parka]) == 0
+            && available_amount($item[allied radio backpack]) == 0) {
             guideForceNC();
-        } else if (!guideRoute() && !have_item($item[mchugelarge duffel bag]) && !have_item($item[jurassic parka]) && !have_item($item[allied radio backpack])){
+        } else if (!guideRoute() && available_amount($item[mchugelarge duffel bag]) == 0 && available_amount($item[jurassic parka]) == 0 && available_amount($item[allied radio backpack]) == 0){
             foreach it in $items[Handheld Allied radio, Clara's bell, stench jelly]{
                 if (!pulledToday(it)){
                     if (it == $item[Clara's Bell] && storage_amount(it) == 0)
                         continue;
                     if (pulls_remaining() == 0)
                         return;
-                    pullSequence(it);
+                    if (!pullSequence(it))
+                        continue;
                     if (it == $item[Clara's bell])
                         use (it);
                     else if (it == $item[Handheld Allied radio])
@@ -2510,6 +3414,12 @@ monster banished(string banisher) {
     return m.find() ? to_monster(m.group(1)) : $monster[none];
 }
 
+// True when the banisher is unused, or its last target doesn't appear at the location.
+boolean banisherFree(string banisher, location loc) {
+    monster used = banished(banisher);
+    return used == $monster[none] || appearance_rates(loc, true)[used] == 0;
+}
+
 // Returns true if the given banisher has been used on a monster at your current location
 boolean banishUsedAtYourLocation(string banisher) {
     foreach num in monster_found_in(banished(banisher)) {
@@ -2526,7 +3436,7 @@ item banishGear(location loc) {
     foreach ite in $items[spring shoes, monodent of the sea, Heartstone] {
         if (ite == $item[Heartstone] && get_property("heartstoneBanishUnlocked") == "false")
             continue;
-        if (appearance_rates(loc)[banished(banMap[ite].pref)] == 0 && have_item(ite)) {
+        if (banisherFree(banMap[ite].pref, loc) && available_amount(ite) > 0) {
             it = ite;
             break;
         }
@@ -2547,7 +3457,7 @@ skill combatBan() {
         if (ite == $item[Heartstone] && get_property("heartstoneBanishUnlocked") == "false")
             continue;
         if (have_equipped(ite)
-            && appearance_rates(my_location())[banished(banMap[ite].pref)] == 0) {
+            && banisherFree(banMap[ite].pref, my_location())) {
             print("Banish item being considered " + ite + " parsed banished monster is " + banished(banMap[ite].pref) + " and the calculated appearance rate at current location is " + appearance_rates(my_location())[banished(banMap[ite].pref)]);
             cli_execute("get banishedMonsters");
             return banMap[ite].banSkill;
@@ -3601,9 +4511,554 @@ void pullChecklist() {
     }
 }
 
+// ─── FREE FIGHT SOURCES ───────────────────────────────────────────────────────
+// The CCS keeps its own kill and run order. The allocator acts at freeRunFallback()'s call sites, the gym
+// shadow brick and the McTwist Mob Hit. uts_allocLive=false turns all three off.
+
+record freeSrc {
+    string kind;        // kill, run or force
+    boolean drops;      // the monster's items still drop
+    boolean win;        // counts as a won fight
+    boolean banishes;
+    string capProp;     // daily counter; "true" counts as 1
+    int cap;            // 0 when there is no fixed daily cap
+    int tier;           // 0 renewable, 1 plentiful, 2 scarce, 3 precious
+    string gate;        // tokens joined by " + ", read by freeSrcGateOk()
+    boolean mayMiss;    // a kill that can leave the fight running
+};
+
+freeSrc [string] freeSources = {
+    "darts":      new freeSrc("kill", true,  true,  false, "",                         0, 0, "equip:Everfull Dart Holster + noeffect:Everything Looks Red + skill:7521 + killable", true),
+    "brick":      new freeSrc("kill", true,  true,  false, "_shadowBricksUsed",       13, 1, "throw:shadow brick + killable"),
+    "bullets":    new freeSrc("kill", true,  true,  false, "_bczSweatBulletsCasts",    0, 1, "equip:blood cubic zirconia + bcz + skill:7573 + killable"),
+    "clubback":   new freeSrc("kill", false, true,  false, "_clubEmTimeUsed",          5, 1, "equip:legendary seal-clubbing club + skill:7584"),
+    "spit":       new freeSrc("kill", true,  true,  false, "",                         0, 2, "equip:Jurassic Parka + noeffect:Everything Looks Yellow + skill:7423 + killable"),
+    "punch":      new freeSrc("kill", true,  true,  false, "_shatteringPunchUsed",     3, 2, "skill:149 + mp:30 + killable"),
+    "xray":       new freeSrc("kill", true,  true,  false, "_chestXRayUsed",           3, 2, "equip:Lil' Doctor&trade; bag + skill:7307 + killable"),
+    "gravel":     new freeSrc("kill", false, true,  false, "",                         0, 2, "throw:groveling gravel + killable"),
+    "assert":     new freeSrc("kill", false, true,  false, "_assertYourAuthorityCast", 3, 2, "sheriff + skill:7532 + killable"),
+    "mobhit":     new freeSrc("kill", true,  true,  false, "_gingerbreadMobHitUsed",   1, 3, "skill:163 + mp:30 + killable"),
+    "springaway": new freeSrc("run",  false, false, false, "",                         0, 0, "equip:spring shoes + noeffect:Everything Looks Green + skill:7500"),
+    // Spring Kick banishes until rollover without ending the fight. The Spring Away after it does.
+    "springkick": new freeSrc("run",  false, false, true,  "",                         0, 0, "skill:7501 + equip:spring shoes + noeffect:Everything Looks Green + skill:7500"),
+    "curveball":  new freeSrc("run",  false, false, true,  "",                         0, 0, "inv:cosmic bowling ball + skill:7405"),
+    "boots":      new freeSrc("run",  false, false, false, "_banderRunaways",          0, 1, "fam:Pair of Stomping Boots + boots + runaway"),
+    "navel":      new freeSrc("run",  false, false, false, "_navelRunaways",           3, 1, "equip:Greatest American Pants|navel ring of navel gazing + nofam:Pair of Stomping Boots + runaway"),
+    "blankout":   new freeSrc("run",  false, false, false, "",                         0, 1, "throw:glob of Blank-Out"),
+    "pinkslip":   new freeSrc("run",  false, false, false, "",                         0, 1, "throw:Mer-kin pinkslip + phylum:mer-kin"),
+    "inkbladder": new freeSrc("run",  false, false, false, "",                         0, 2, "throw:ink bladder + underwater"),
+    "latte":      new freeSrc("run",  false, false, true,  "_latteBanishUsed",         1, 1, "equip:latte lovers member's mug + skill:7301"),
+    "parasol":    new freeSrc("run",  false, false, false, "_navelRunaways",           3, 2, "throw:peppermint parasol"),
+    "snokebomb":  new freeSrc("run",  false, false, true,  "_snokebombUsed",           3, 2, "skill:150 + mp:50"),
+    "hatred":     new freeSrc("run",  false, false, true,  "_feelHatredUsed",          3, 2, "skill:7359"),
+    "anchorbomb": new freeSrc("run",  false, false, true,  "",                         0, 2, "throw:anchor bomb"),
+    "stinkbomb":  new freeSrc("run",  false, false, true,  "",                         0, 2, "throw:stuffed yam stinkbomb"),
+    "peasoup":    new freeSrc("run",  false, false, true,  "",                         0, 2, "throw:handful of split pea soup"),
+    "grin":       new freeSrc("run",  false, false, true,  "_vmaskBanisherUsed",       1, 3, "equip:V for Vivala mask + skill:7015 + mp:30"),
+    "force":      new freeSrc("force", true, false, false, "_saberForceUses",          5, 3, "equip:Fourth of May Cosplay Saber + saber + skill:7311"),
+};
+
+// Tie-break inside a tier: earlier ids are preferred.
+string [int] freeSrcOrder = split_string("darts,springaway,curveball,springkick,clubback,brick,bullets,"
+    + "boots,navel,blankout,pinkslip,latte,gravel,assert,spit,punch,xray,"
+    + "parasol,inkbladder,snokebomb,hatred,anchorbomb,stinkbomb,peasoup,mobhit,grin,force", ",");
+
+// The fight page's skill dropdown, or "" when the page has none.
+string fightSkillMenu(string page_text) {
+    int start = index_of(page_text, "<select name=whichskill>");
+    if (start < 0)
+        start = index_of(page_text, "<select name=\"whichskill\">");
+    if (start < 0)
+        return "";
+    int stop = index_of(page_text, "</select>", start);
+    if (stop < 0)
+        return "";
+    return substring(page_text, start, stop);
+}
+
+int freeSrcCount(string prop) {
+    string v = get_property(prop);
+    if (v == "true")
+        return 1;
+    if (!is_integer(v))
+        return 0;
+    return to_int(v);
+}
+
+// Worn, or socketed in a worn Eternity Codpiece, whose gems grant their skills.
+boolean wornOrSocketed(item it) {
+    if (have_equipped(it))
+        return true;
+    if (!have_equipped($item[The Eternity Codpiece]))
+        return false;
+    foreach sl in $slots[codpiece1, codpiece2, codpiece3, codpiece4, codpiece5]
+        if (equipped_item(sl) == it)
+            return true;
+    return false;
+}
+
+boolean instakillImmune(monster mob) {
+    if (mob.boss)
+        return true;
+    foreach i, attr in split_string(mob.attributes, " ")
+        if (attr == "NOINSTAKILL")
+            return true;
+    return false;
+}
+
+// One gate token. skill:<id> is offered in the dropdown, equip:<a|b> is worn,
+// inv:/throw:<item> is held (throw is also the action), runaway marks the action.
+boolean freeSrcGateOk(string token, string menu) {
+    int colon = index_of(token, ":");
+    string key = colon < 0 ? token : substring(token, 0, colon);
+    string arg = colon < 0 ? "" : substring(token, colon + 1);
+    switch (key) {
+    case "skill":
+        return contains_text(menu, "value=\"" + arg + "\"")
+            || contains_text(menu, "value=" + arg + ">")
+            || contains_text(menu, "value=" + arg + " ");
+    case "equip":
+        foreach i, name in split_string(arg, "\\|") {
+            item it = to_item(name);
+            if (it != $item[none] && wornOrSocketed(it))
+                return true;
+        }
+        return false;
+    case "inv":
+    case "throw":
+        return to_item(arg) != $item[none] && item_amount(to_item(arg)) > 0;
+    case "fam":
+        return to_familiar(arg) != $familiar[none] && my_familiar() == to_familiar(arg);
+    case "nofam":
+        return my_familiar() != to_familiar(arg);
+    case "noeffect":
+        return to_effect(arg) != $effect[none] && have_effect(to_effect(arg)) == 0;
+    case "mp":
+        return my_mp() >= to_int(arg);
+    case "phylum":
+        return last_monster().phylum == to_phylum(arg);
+    case "underwater":
+        return my_location().environment == "underwater";
+    case "killable":
+        return !instakillImmune(last_monster());
+    case "sheriff":
+        return have_equipped($item[Sheriff moustache]) && have_equipped($item[Sheriff badge])
+            && have_equipped($item[Sheriff pistol]);
+    case "bcz":
+        return my_basestat($stat[submoxie]) - 22500 >= BCZcost("SweatBulletsCasts");
+    case "boots":
+        return bootsRunaways() > freeSrcCount("_banderRunaways");
+    case "saber":
+        return saberForcesFree() > 0;
+    case "runaway":
+        return true;
+    }
+    return false;
+}
+
+boolean freeSrcReadyIn(string id, string menu) {
+    if (!(freeSources contains id))
+        return false;
+    freeSrc src = freeSources[id];
+    if (src.capProp != "" && src.cap > 0 && freeSrcCount(src.capProp) >= src.cap)
+        return false;
+    foreach i, token in split_string(src.gate, " \\+ ")
+        if (!freeSrcGateOk(token, menu))
+            return false;
+    return true;
+}
+
+// Available now: cap left and every gate token passes against this fight page.
+boolean freeSrcReady(string id, string page_text) {
+    return freeSrcReadyIn(id, fightSkillMenu(page_text));
+}
+
+// Whether Do an epic McTwist! was cast this fight.
+boolean mcTwistThisFight() {
+    return contains_text(";" + get_property("_lastCombatActions"), ";sk7447;");
+}
+
+// A waffle is held and none has been thrown this fight.
+boolean waffleUnthrown() {
+    return item_amount($item[waffle]) > 0 && !contains_text(get_property("_lastCombatActions"), "it11311");
+}
+
+string corralNeed(monster mob) {
+    boolean tameReady = item_amount($item[sea cowbell]) >= 3 && item_amount($item[sea lasso]) > 0
+        && to_int(get_property("lassoTrainingCount")) == 20;
+    if (mob == $monster[wild seahorse])
+        return tameReady ? "TRAIN" : "RUN";
+    boolean isNative = $monsters[sea cow, sea cowboy, Mer-kin rustler] contains mob;
+    if (tameReady) {
+        // The waffle may turn a native into the seahorse, so nothing is spent before it.
+        if (isNative && waffleUnthrown())
+            return "WAFFLE";
+        if (!isNative || is_banished(mob))
+            return "RUN";
+        int banned;
+        foreach m in $monsters[sea cow, sea cowboy, Mer-kin rustler]
+            if (is_banished(m))
+                banned += 1;
+        return banned < 2 ? "RUN_BANISH" : "RUN";
+    }
+    if (mob == $monster[sea cow])
+        return seaCowNeeded() ? "KILL_DROPS" : "RUN_BANISH";
+    if (mob == $monster[sea cowboy])
+        return doneWithCowboy() ? "RUN_BANISH" : "KILL_DROPS";
+    if (mob == $monster[Mer-kin rustler])
+        return "RUN_BANISH";
+    return "SOFT";
+}
+
+string fightNeedZone(location loc, monster mob) {
+    if (get_property("_utsScreechReaim") == "true")
+        return "RUN";
+    if (get_property("_utsPearlFarm") == "true")
+        return "KILL_ANY";
+    // A McTwist this fight doubles its drops, so the CCS kills it.
+    if (mcTwistThisFight())
+        return "KILL_DROPS";
+    if (mob == $monster[unholy diver])
+        return diverHuntActive() ? "KILL_DROPS" : "KILL_ANY";
+    if (mob == $monster[some fish]) {
+        // The CCS banishes a converted fish here. A curveballed one is killed by cleanUp(), not a free kill.
+        if ($locations[The Marinara Trench, The Dive Bar, Anemone Mine] contains loc)
+            return "RUN_BANISH";
+        return available_amount($item[pristine fish scale]) < 6 ? "KILL_DROPS" : "SOFT";
+    }
+    if (mob == $monster[rotten dolphin thief])
+        return "SOFT";
+    switch (loc) {
+    case $location[The Outskirts of Cobb's Knob]:
+    case $location[The Sleazy Back Alley]:
+    case $location[The Haunted Pantry]:
+    case $location[Madness Bakery]:
+        return "RUN";
+    case $location[An Octopus's Garden]:
+        return mob == $monster[Neptune flytrap] ? "KILL_DROPS" : "RUN_BANISH";
+    case $location[The Wreck of the Edgar Fitzsimmons]:
+    case $location[Mer-kin Gymnasium]:
+        return "RUN_BANISH";
+    case $location[The Marinara Trench]:
+    case $location[The Dive Bar]:
+    case $location[Anemone Mine]:
+        if ((mob == $monster[giant squid] && item_amount($item[comb jelly]) == 0)
+            || mob == $monster[Mer-kin tippler]
+            || (mob == $monster[Mer-kin miner] && item_amount($item[Mer-kin digpick]) == 0))
+            return "KILL_DROPS";
+        return "RUN_BANISH";
+    case $location[The Mer-Kin Outpost]:
+        if (mob == $monster[Mer-kin healer] && item_amount($item[mer-kin prayerbeads]) < 2)
+            return "KILL_DROPS";
+        if (mob == $monster[Mer-kin burglar] || mob == $monster[Mer-kin raider])
+            return "RUN_BANISH";
+        if (get_property("merkinLockkeyMonster") == "" && available_amount($item[Mer-kin lockkey]) == 0)
+            return "KILL_DROPS";
+        return "RUN";
+    case $location[The Coral Corral]:
+        return corralNeed(mob);
+    case $location[The Caliginous Abyss]:
+        return "KILL_ANY";
+    case $location[Mer-kin Elementary School]:
+        return "KILL_DROPS";
+    case $location[Mer-kin Library]:
+        if (mob == $monster[Mer-kin drifter] && to_int(get_property("merkinVocabularyMastery")) >= 90)
+            return "RUN_BANISH";
+        return "KILL_DROPS";
+    case $location[Mer-kin Colosseum]:
+        return "BOSS";
+    case $location[The Skate Park]:
+    case $location[Shadow Rift (The Misspelled Cemetary)]:
+        return "TRAIN";
+    }
+    return "NONE";
+}
+
+// FREE, SOFT, KILL_DROPS, KILL_ANY, RUN, RUN_BANISH, TRAIN, WAFFLE, BOSS or NONE.
+string fightNeed(location loc, monster mob) {
+    if (mob == $monster[none])
+        return "NONE";
+    if (free_monster(mob))
+        return "FREE";
+    string need = fightNeedZone(loc, mob);
+    if ($strings[SOFT, KILL_ANY, KILL_DROPS] contains need && instakillImmune(mob))
+        return "BOSS";
+    return need;
+}
+
+// A kill cheap enough to end a fight the CCS meant to run from: tier 1 or less, or gravel.
+boolean freeSrcFallbackOk(string id) {
+    freeSrc s = freeSources[id];
+    return s.kind == "kill" && id != "clubback" && (s.tier <= 1 || id == "gravel");
+}
+
+// Pass 0 is the need's first choice, pass 1 its fallback.
+// FALLBACK is the kill a run need falls back to: no-drop first, then drops.
+boolean freeSrcFits(string need, string id, int pass) {
+    freeSrc s = freeSources[id];
+    boolean isKill = s.kind == "kill";
+    boolean isRun = s.kind == "run";
+    switch (need) {
+    case "RUN":
+        return pass == 0 && isRun && !s.banishes;
+    case "RUN_BANISH":
+        return isRun && s.banishes == (pass == 0);
+    case "KILL_ANY":
+        return isKill && id != "clubback" && s.drops == (pass == 1);
+    case "KILL_DROPS":
+        return pass == 0 && isKill && s.drops;
+    case "SOFT":
+        return isKill && id != "clubback" && s.tier <= 1 && s.drops == (pass == 1);
+    case "FALLBACK":
+        return freeSrcFallbackOk(id) && s.drops == (pass == 1);
+    case "BOSS":
+        return pass == 0 && id == "clubback";
+    }
+    return false;
+}
+
+// Tier for ordering. A kill need ranks a kill that may miss as scarce, after the sure kills of that tier.
+int freeSrcRank(string need, string id) {
+    freeSrc s = freeSources[id];
+    if (s.mayMiss && $strings[KILL_ANY, KILL_DROPS, FALLBACK] contains need)
+        return max(s.tier, 2);
+    return s.tier;
+}
+
+// First ready id for the need, by pass, then rank, sure before may-miss, then freeSrcOrder.
+// A run need with no run ready falls back to the FALLBACK choice, marked (fallback).
+string chooseFreeFrom(string need, boolean [string] ready) {
+    for pass from 0 to 1
+        for t from 0 to 3
+            for miss from 0 to 1
+                foreach i, id in freeSrcOrder
+                    if (ready[id] && (freeSources contains id) && freeSrcRank(need, id) == t
+                        && freeSources[id].mayMiss == (miss == 1) && freeSrcFits(need, id, pass))
+                        return id;
+    if ($strings[RUN, RUN_BANISH] contains need) {
+        string kill = chooseFreeFrom("FALLBACK", ready);
+        if (kill != "")
+            return kill + "(fallback)";
+    }
+    return "";
+}
+
+// The source id in a chosen entry such as brick(fallback).
+string freeSrcBase(string entry) {
+    if (index_of(entry, "(") > 0)
+        entry = substring(entry, 0, index_of(entry, "("));
+    return entry;
+}
+
+// ─── Reservations ───
+// Claims are fights still ahead that want a scarce source, keyed "location|monster,monster",
+// where an empty location matches any. "drops" claims want a drop-keeping kill, "banish" a banish.
+
+// The loop in outpost() is still running.
+boolean outpostAhead() {
+    return (item_amount($item[Mer-kin stashbox]) == 0 && get_property("corralUnlocked") == "false")
+        || $strings[step6, step7, step8] contains get_property("questS02Monkees");
+}
+
+// Shub() still has gymnasium visits to make.
+boolean gymAhead() {
+    return my_path().id == 55 && (available_amount($item[Mer-kin gladiator mask]) == 0
+        || available_amount($item[Mer-kin gladiator tailpiece]) == 0);
+}
+
+boolean [string] freeClaims(string kind) {
+    boolean [string] c;
+    if (kind == "drops") {
+        if (get_property("questS02Monkees") == "unstarted" && item_amount($item[wriggling flytrap pellet]) == 0)
+            c[$location[An Octopus's Garden] + "|" + $monster[Neptune flytrap]] = true;
+        if (item_amount($item[mer-kin prayerbeads]) < 2)
+            c[$location[The Mer-Kin Outpost] + "|" + $monster[Mer-kin healer]] = true;
+        if (outpostAhead() && available_amount($item[pristine fish scale]) < 6)
+            c[$location[The Mer-Kin Outpost] + "|" + $monster[some fish]] = true;
+        if (to_int(get_property("momSeaMonkeeProgress")) < 40)
+            c["|" + $monster[eye in the darkness]] = true;
+    } else if (kind == "banish") {
+        if (outpostAhead() && !(is_banished($monster[Mer-kin raider]) && is_banished($monster[Mer-kin burglar])))
+            c[$location[The Mer-Kin Outpost] + "|" + $monster[Mer-kin raider] + "," + $monster[Mer-kin burglar]] = true;
+        if (get_property("seahorseName") == "" && !is_banished($monster[Mer-kin rustler]))
+            c[$location[The Coral Corral] + "|" + $monster[Mer-kin rustler]] = true;
+        if (gymAhead() && !is_banished($monster[Mer-kin trainer]))
+            c[$location[Mer-kin Gymnasium] + "|" + $monster[Mer-kin trainer]] = true;
+    }
+    return c;
+}
+
+boolean freeClaimMatches(string key, location loc, monster mob) {
+    int bar = index_of(key, "|");
+    if (bar < 0)
+        return false;
+    string where = substring(key, 0, bar);
+    if (where != "" && where != to_string(loc))
+        return false;
+    foreach i, name in split_string(substring(key, bar + 1), ",")
+        if (name == to_string(mob))
+            return true;
+    return false;
+}
+
+// The claim kind a reserved source serves, or "" for an unreserved one.
+string freeClaimKind(string id) {
+    if ($strings[punch, bullets] contains id)
+        return "drops";
+    if (id == "snokebomb")
+        return "banish";
+    return "";
+}
+
+boolean freeClaimHere(string kind, location loc, monster mob) {
+    foreach key in freeClaims(kind)
+        if (freeClaimMatches(key, loc, mob))
+            return true;
+    return false;
+}
+
+// Sweat Bullets casts a substat budget pays for, after `casts` casts today.
+int bczCastsLeft(int budget, int casts) {
+    int n;
+    int left = budget;
+    while (casts + n < 30 && bczCostAt(casts + n) <= left) {
+        left -= bczCostAt(casts + n);
+        n += 1;
+    }
+    return n;
+}
+
+int bricksLeft() {
+    return max(0, min(13 - freeSrcCount("_shadowBricksUsed"), item_amount($item[shadow brick])));
+}
+
+int bulletsLeft() {
+    if (available_amount($item[blood cubic zirconia]) == 0 && !wornOrSocketed($item[blood cubic zirconia]))
+        return 0;
+    return bczCastsLeft(my_basestat($stat[submoxie]) - 22500, freeSrcCount("_bczSweatBulletsCasts"));
+}
+
+// Charges left today. Bullets count by substat budget, an uncapped source as 99.
+int freeSrcLeft(string id) {
+    if (id == "bullets")
+        return bulletsLeft();
+    if (!(freeSources contains id) || freeSources[id].cap <= 0)
+        return 99;
+    return max(0, freeSources[id].cap - freeSrcCount(freeSources[id].capProp));
+}
+
+// Drop claims fall to bricks, then bullets, then punch. Banish claims fall to snokebomb.
+int reservedFrom(string id, int dropClaims, int banishClaims, int bricks, int bullets) {
+    switch (id) {
+    case "bullets":
+        return max(0, dropClaims - bricks);
+    case "punch":
+        return max(0, dropClaims - bricks - bullets);
+    case "snokebomb":
+        return banishClaims;
+    }
+    return 0;
+}
+
+int reserved(string id) {
+    if (freeClaimKind(id) == "")
+        return 0;
+    return reservedFrom(id, count(freeClaims("drops")), count(freeClaims("banish")), bricksLeft(), bulletsLeft());
+}
+
+// Every charge left is reserved and this fight is not one of the claims.
+boolean freeSrcKept(int left, int res, boolean claimedHere) {
+    return res > 0 && left - res <= 0 && !claimedHere;
+}
+
+boolean freeSrcHeld(string id, location loc, monster mob) {
+    int res = reserved(id);
+    if (res == 0)
+        return false;
+    return freeSrcKept(freeSrcLeft(id), res, freeClaimHere(freeClaimKind(id), loc, mob));
+}
+
+// The source the allocator would spend on this fight, or "".
+string chooseFree(string need, string page_text) {
+    if ($strings[FREE, TRAIN, WAFFLE, NONE] contains need)
+        return "";
+    string menu = fightSkillMenu(page_text);
+    boolean [string] ready;
+    foreach id in freeSources
+        ready[id] = freeSrcReadyIn(id, menu) && !freeSrcHeld(id, my_location(), last_monster());
+    return chooseFreeFrom(need, ready);
+}
+
+boolean allocLiveOn() {
+    return get_property("uts_allocLive") != "false";
+}
+
+// A shadow brick is held, under the daily 13, for a live killable non-free monster.
+// Leaves the kill to a ready Assert, Spit or Darts.
+boolean allocLiveBrickReady(string page_text) {
+    return allocLiveOn() && !highShiny() && current_round() > 0 && !free_monster(last_monster())
+        && !freeSrcReady("assert", page_text) && !freeSrcReady("spit", page_text)
+        && !freeSrcReady("darts", page_text)
+        && !instakillImmune(last_monster()) && item_amount($item[shadow brick]) > 0
+        && freeSrcCount("_shadowBricksUsed") < 13;
+}
+
+// Gingerbread Mob Hit is unused, known and affordable for a live monster McTwisted this fight.
+boolean allocLiveMobHitReady() {
+    return allocLiveOn() && !highShiny() && current_round() > 0 && mcTwistThisFight()
+        && !free_monster(last_monster()) && !instakillImmune(last_monster())
+        && get_property("_gingerbreadMobHitUsed") != "true"
+        && have_skill($skill[Gingerbread Mob Hit])
+        && my_mp() >= mp_cost($skill[Gingerbread Mob Hit]);
+}
+
+// Uses a source through the skill or thrown item in its gate. False when the gate names neither.
+boolean freeSrcSpend(string id) {
+    if (!(freeSources contains id))
+        return false;
+    foreach i, token in split_string(freeSources[id].gate, " \\+ ") {
+        if (index_of(token, "skill:") == 0) {
+            buffer cast = use_skill(to_skill(to_int(substring(token, 6))));
+            return true;
+        }
+        if (index_of(token, "throw:") == 0) {
+            buffer thrown = throw_item(to_item(substring(token, 6)));
+            return true;
+        }
+    }
+    return false;
+}
+
+// CCS, where a failed run is followed by a paid kill: a fight that still needs a run and has none
+// ready gets the allocator's fallback kill. A curveballed monster is left to that paid kill.
+void freeRunFallback(string page_text) {
+    if (!allocLiveOn() || highShiny() || current_round() == 0 || free_monster(last_monster()))
+        return;
+    if (get_property("_curveballMonster") == to_string(last_monster())
+        && to_int(get_property("_curveballFightsLeft")) > 0)
+        return;
+    string need = fightNeed(my_location(), last_monster());
+    if (!($strings[RUN, RUN_BANISH] contains need))
+        return;
+    string menu = fightSkillMenu(page_text);
+    boolean [string] ready;
+    foreach id in freeSources
+        ready[id] = freeSrcReadyIn(id, menu) && !freeSrcHeld(id, my_location(), last_monster());
+    // Gravel keeps no drops, so some fish keeps its pristine scale chance while scales are short.
+    if (last_monster() == $monster[some fish] && available_amount($item[pristine fish scale]) < 6)
+        ready["gravel"] = false;
+    string pick = chooseFreeFrom(need, ready);
+    if (!contains_text(pick, "(fallback)"))
+        return;
+    string id = freeSrcBase(pick);
+    if (id == "darts" && to_int(get_property("_dartsLeft")) == 0)
+        return;
+    print("Free fight: no run left, " + id + " on the " + last_monster() + ".", "gray");
+    boolean spent = freeSrcSpend(id);
+}
+
 // ─── LOW IOTM CHECKLIST ───────────────────────────────────────────────────────
-// The low IOTM guide's perms and pulls. A line is met by owning any one of
-// its entries, or `need` of them for a skill line.
+// The guide's perms and pulls. One owned entry meets a line, or `need` of them for a skill line.
 record guideSkill {
     boolean [skill] any;
     int need;
@@ -4070,13 +5525,92 @@ boolean guidePullOne(item it) {
     return true;
 }
 
-// The guide's pulls in its priority order, once per ascension.
+// Fishy wanted from pulls, and the least a run starts with. Lutz and the old man's crate add about 50 later.
+int guideFishyGoal = 180;
+int guideFishyFloor = 120;
+
+// The pasta line of guidePulls.
+guidePull guidePastaLine() {
+    foreach num, gp in guidePulls
+        if (gp.any contains $item[Tubetto Gelatto])
+            return gp;
+    return new guidePull();
+}
+
+boolean guidePastaHeld() {
+    foreach it in guidePastaLine().any
+        if (item_amount(it) > 0)
+            return true;
+    return to_int(get_property("legendaryNoodlesStomach")) > 0;
+}
+
+// fishyTurns() for the guide's pasta line. A legendary pasta already eaten for the stomach counts as held.
+int guideFishy(boolean reach) {
+    boolean pasta = guidePastaHeld();
+    int pulls = reach ? pulls_remaining() : 0;
+    int meat = my_storage_meat();
+    int turns = have_effect($effect[Fishy]);
+    foreach num, fs in fishySources {
+        boolean sardines = fs.it == $item[Aldebaran sardines];
+        if (item_amount(fs.it) == 0) {
+            if (pulls < 1 || !fishyPullOpen(fs.it) || fishyCost(fs.it) > meat)
+                continue;
+            pulls -= 1;
+            meat -= fishyCost(fs.it);
+        }
+        if (sardines && !pasta && pulls > 0) {
+            int cheapest = -1;
+            foreach it in guidePastaLine().any
+                if (fishyPullOpen(it) && (cheapest < 0 || fishyCost(it) < cheapest))
+                    cheapest = fishyCost(it);
+            if (cheapest >= 0 && cheapest <= meat) {
+                pasta = true;
+                pulls -= 1;
+                meat -= cheapest;
+            }
+        }
+        turns += sardines && pasta ? fs.turns * 2 : fs.turns;
+    }
+    return turns;
+}
+
+// Pulls Fishy before anything else, and stops the run when the day can't reach guideFishyFloor.
+void guideFishyPulls() {
+    string fix = " Raise autoBuyPriceLimit, put more meat in Hagnk's, or pull Fishy by hand, then rerun. ";
+    if (guideFishy(true) < guideFishyFloor)
+        abort("Today's pulls reach " + guideFishy(true) + " turns of Fishy and the run needs " + guideFishyFloor
+            + ", so no other pulls were made." + fix + fishyReport());
+    item sardines = $item[Aldebaran sardines];
+    if (item_amount(sardines) > 0 || guidePullOne(sardines)) {
+        item pasta = guidePastaHeld() ? $item[none] : guidePullChoice(guidePastaLine());
+        if (pasta != $item[none] && !guidePullOne(pasta))
+            print("Low IOTM pulls: no legendary pasta to double the " + sardines + ".", "red");
+    }
+    foreach num, fs in fishySources {
+        if (guideFishy(false) >= guideFishyGoal)
+            break;
+        if (item_amount(fs.it) == 0 && fishyPullOpen(fs.it) && !guidePullOne(fs.it))
+            print("Low IOTM pulls: no " + fs.it + " for Fishy.", "red");
+    }
+    if (guideFishy(false) < guideFishyFloor)
+        abort("Only " + guideFishy(false) + " turns of Fishy were secured and the run needs " + guideFishyFloor
+            + ", so the other pulls were not made." + fix + fishyReport());
+    print("Low IOTM pulls: " + guideFishy(false) + " turns of Fishy secured, " + guideFishyGoal + " wanted.",
+        guideFishy(false) < guideFishyGoal ? "red" : "blue");
+}
+
+// The guide's pulls in its priority order, once per ascension. Fishy comes first.
 void lowIOTMPulls() {
     if (lowIOTMBreakfastDone())
         return;
     step("low IOTM pulls: " + pulls_remaining() + " left");
+    guideFishyPulls();
     foreach num, gp in guidePulls {
         if (guidePullOnDemand(gp))
+            continue;
+        // guideFishyPulls() settled these.
+        if ((gp.any contains $item[Aldebaran sardines]) || (gp.any contains $item[Centauri fish wine])
+            || (gp.any contains $item[Tubetto Gelatto]))
             continue;
         item it = guidePullChoice(gp);
         boolean pulling = it != $item[none] && pulls_remaining() != 0;
@@ -4211,9 +5745,8 @@ void eatPastaAndSardines() {
         print("Low IOTM diet: couldn't eat the " + $item[Aldebaran sardines] + ".", "red");
 }
 
-// Guide diet: legendary pasta, Aldebaran sardines at double Fishy, then
-// Centauri fish wine and the astral pilsners under Ode. What can't happen now
-// waits for the Fishy and zero adventure steps in post_adv().
+// Guide diet: legendary pasta, sardines at double Fishy, then fish wine and astral pilsners under Ode.
+// What can't happen now waits for the Fishy and zero adventure steps in post_adv().
 void lowIOTMDiet() {
     if (!fishyFoodsAllowed())
         print("Low IOTM diet: below level 4, so the " + $item[Aldebaran sardines] + ", "
@@ -4387,59 +5920,6 @@ void holdMPRecovery(int goal) {
     set_property("mpAutoRecovery", to_string(to_float(round(max(0.0, target - 0.01) * 10000)) / 10000));
 }
 
-// Off the guide route mafia's MP recovery aims at this much MP before each adventure.
-int maintainerMPGoal = 250;
-// The mpAutoRecoveryTarget maintainerMPHold() last wrote, and the capped target it last reported.
-string maintainerMPWritten;
-int maintainerMPShown;
-
-// MP that Doc Galaktik's tonics buy with this meat, at their low roll of 9 MP.
-int mpFromMeat(int meat, int price) {
-    return 9 * (meat / max(1, price));
-}
-
-// The MP target: the goal, lowered to the MP meat alone buys, never under the floor.
-int mpMeatTarget(int goal, int floor, int meatMP) {
-    return min(goal, max(floor, meatMP));
-}
-
-// MP the next fight and a buff need: three of the finisher's casts and at least a 100 MP song, within the goal
-// and half of max MP.
-int mpFightFloor(int killMP, int goal, int maxMP) {
-    return min(min(goal, maxMP / 2), max(3 * killMP, 100));
-}
-
-// Off the guide route: mafia's MP recovery aims at maintainerMPGoal in the current max MP, lowered to what meat
-// buys. A target set elsewhere since the last write stays unless own is set. With enforce set, short of the floor it
-// restores now or stops.
-void maintainerMPHold(boolean own, boolean enforce) {
-    if (guideRoute() || (!own && get_property("mpAutoRecoveryTarget") != maintainerMPWritten))
-        return;
-    int goal = min(max(1, my_maxmp()), maintainerMPGoal);
-    int price = npc_price($item[Doc Galaktik's Invigorating Tonic]);
-    int floor = mpFightFloor(killReserveMP(), goal, my_maxmp());
-    int meatMP = price > 0 ? mpFromMeat(my_meat(), price) : goal;
-    int target = mpMeatTarget(goal, floor, meatMP);
-    float share = min(1.0, target / to_float(max(1, my_maxmp())));
-    maintainerMPWritten = to_string(to_float(round(share * 10000)) / 10000);
-    string trigger = to_string(to_float(round(share * 0.5 * 10000)) / 10000);
-    if (get_property("mpAutoRecoveryTarget") != maintainerMPWritten)
-        set_property("mpAutoRecoveryTarget", maintainerMPWritten);
-    if (get_property("mpAutoRecovery") != trigger)
-        set_property("mpAutoRecovery", trigger);
-    if (target < goal && maintainerMPShown == 0)
-        print("Meat for MP is short: " + my_meat() + " meat buys about " + meatMP + " MP of tonics, so MP recovery aims at "
-            + target + " instead of " + goal + ".", "red");
-    maintainerMPShown = target < goal ? target : 0;
-    if (!enforce || my_mp() + meatMP >= floor || restore_mp(floor) || my_mp() >= floor)
-        return;
-    string why = "Out of meat for MP: " + my_mp() + " MP and " + my_meat() + " meat, which buys about " + meatMP + " MP of "
-        + $item[Doc Galaktik's Invigorating Tonic] + "s, against the " + floor + " MP the next fight and its buffs need. "
-        + "Get meat or MP restores, then rerun.";
-    print(why, "red");
-    abort(why);
-}
-
 // Low roll of the Sorceress kill's spell in the worn gear, lanterns aside: Saucegeyser, else both Saucestorm hits.
 int sorceressSpellHit() {
     float mys = my_buffedstat($stat[mysticality]);
@@ -4491,24 +5971,6 @@ int colosseumMPToBuy(int roundsWon, int cost, int gillsTurns) {
     int fights = max(0, 15 - roundsWon);
     int regen = 140 * max(0, min(gillsTurns, fights - 1));
     return max(0, colosseumMPNeeded(roundsWon, cost) - regen);
-}
-
-// Off the guide route the champion rounds get the one-cast check: 12 to 14 rounds won, Saucegeyser known
-// and the Colosseum not yet won.
-boolean championRounds(int roundsWon, boolean geyser, boolean champion) {
-    return geyser && !champion && roundsWon >= 12 && roundsWon <= 14;
-}
-
-// A champion's special can hold every hit after the first to 1 damage, reflect it or heal it away,
-// so the first spell's low roll has to cover its HP.
-boolean championOneCast(int hp, int hit) {
-    return hit >= hp;
-}
-
-// Off the guide route a champion run from at an estimate of recorded (0 for none) stops the champion rounds before
-// the turn until the estimate rises past it, or the Colosseum is won.
-boolean championRanBlock(int recorded, int estimate, boolean champion) {
-    return !champion && recorded > 0 && estimate <= recorded;
 }
 
 // Meat for the Doc Galaktik's tonics that cover an MP shortfall, at their low roll of 9 MP.
@@ -4643,8 +6105,8 @@ void lowIOTMBreakfast() {
         print("Low IOTM breakfast: no club for Batter Up!, and couldn't buy a "
             + $item[Gnollish flyswatter] + ".", "red");
 
-    if (have_familiar($familiar[grouper groupie]) && my_familiar() != $familiar[grouper groupie]
-        && !use_familiar($familiar[grouper groupie]))
+    if (canUseFamiliar($familiar[grouper groupie]) && my_familiar() != $familiar[grouper groupie]
+        && !switchFamiliar($familiar[grouper groupie]))
         print("Low IOTM breakfast: couldn't switch to the " + $familiar[grouper groupie] + ".", "red");
 
     // Held for Yog-Urt.
@@ -4708,7 +6170,7 @@ boolean guideSushi(int room) {
 }
 
 // Fishy on the low IOTM route: guide consumables still on hand, then sushi
-// from the old man's crate of fish meat. No fish sauce pulls and no clovers.
+// from the old man's crate of fish meat. No clovers.
 void lowIOTMFishy() {
     eatPastaAndSardines();
     if (have_effect($effect[Fishy]) > 0)
@@ -4719,27 +6181,33 @@ void lowIOTMFishy() {
         if (drink(1, $item[Centauri fish wine]))
             return;
     }
+    foreach num, fs in fishySources
+        if (useFishy(fs.it))
+            return;
     if (!guideSushi(fullness_limit() - my_fullness()) && fishMeatHeld() != $item[none]
         && fullness_limit() - my_fullness() < 2)
         print("No stomach room for a nigiri.", "red");
 }
 
 // Fishy from a pull when nothing held gives it: Aldebaran sardines, eaten after a held legendary pasta,
-// else Centauri fish wine. Each pull is one per item per day and capped at autoBuyPriceLimit.
+// else the first other source with organ room. One pull per item per day, capped at autoBuyPriceLimit.
 boolean lowIOTMFishyPull() {
     if (have_effect($effect[Fishy]) > 0)
         return true;
     if (!fishyFoodsAllowed())
         return false;
     item sardines = $item[Aldebaran sardines];
-    item wine = $item[Centauri fish wine];
     if (fullness_limit() - my_fullness() >= sardines.fullness && guidePullOne(sardines))
         eatPastaAndSardines();
-    if (have_effect($effect[Fishy]) == 0 && inebriety_limit() - my_inebriety() >= wine.inebriety
-        && guidePullOne(wine)) {
-        odeUp();
-        if (!drink(1, wine))
-            print("Couldn't drink the " + wine + ".", "red");
+    foreach num, fs in fishySources {
+        if (have_effect($effect[Fishy]) > 0)
+            break;
+        if (fs.it == sardines || !fishyRoom(fs.it) || !fishyPullOpen(fs.it) || !guidePullOne(fs.it))
+            continue;
+        if (fs.it.inebriety > 0)
+            odeUp();
+        if (!useFishy(fs.it))
+            print("The " + fs.it + " gave no Fishy.", "red");
     }
     return have_effect($effect[Fishy]) > 0;
 }
