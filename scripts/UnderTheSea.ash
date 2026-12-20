@@ -5293,9 +5293,11 @@ string DropsItems;
 // ─── SEA MONKEES ──────────────────────────────────────────────────────────────
 // Post-quest cleanup and spending, once the Seaceress is dead.
 void endOfRun() {
-    while (item_amount($item[sand penny]) > 30)
+    while (item_amount($item[sand penny]) >= 100)
+        buy($coinmaster[Wet Crap For Sale], 1, $item[sand dollar]);
+    while (item_amount($item[sand penny]) >= 30)
         buy($coinmaster[Wet Crap For Sale], 1, $item[water-logged pill]);
-    while (item_amount($item[sand penny]) > 10)
+    while (item_amount($item[sand penny]) >= 10)
         buy($coinmaster[Wet Crap For Sale], 1,
             $item[waterlogged scroll of healing]);
     council();
