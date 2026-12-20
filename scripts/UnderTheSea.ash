@@ -1,4 +1,3 @@
-import UnderTheSeaGlobals.ash;
 
 // ─── PER-ACCOUNT CONFIG ───────────────────────────────────────────────────────
 // Set with the mafia CLI; all default to off.
@@ -3586,7 +3585,7 @@ string DropsItems;
                     if (item_amount(it) == 0 && !retrieve_item(1, it))
                         abort("Couldn't buy " + it + " from Doc Galaktik; check meat and autoSatisfyWithNPCs.");
                 }
-                if (have_skill($skill[Cannelloni Cocoon]) && !use_skill($skill[Cannelloni Cocoon])) {
+				if (have_skill($skill[Cannelloni Cocoon]) && !use_skill(1, $skill[Cannelloni Cocoon])) {
                     abort("Couldn't cast Cannelloni Cocoon before Yog-Urt; check MP or status effects.");
                 }
                 // Null Afternoon stands in for the delevelers while it lasts.
