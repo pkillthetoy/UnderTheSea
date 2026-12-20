@@ -1,4 +1,5 @@
 import UnderTheSeaGlobals.ash;
+
 // ─── PER-ACCOUNT CONFIG ───────────────────────────────────────────────────────
 // Set with the mafia CLI; all default to off.
 // uts_godRunGuard, uts_postloopCommand, uts_usePilsners, uts_postLoopRunOutEagleBanish, uts_postLoopFarmPearls, uts_postLoopCloverFishy, uts_postLoopPrepCodpiece and uts_pearloArgs
@@ -296,8 +297,17 @@ string DropsItems;
         float mpTar;
         float mpLow;
         if (guideRoute()) {
-            mpTar = min(1, 400 / to_float(my_maxmp()));
-            mpLow = min(mpTar, lowIOTMMPFloor() / to_float(my_maxmp()));
+            boolean rocketReady = have_effect($effect[Everything Looks Blue]) == 0
+                && have_effect($effect[Glowing Blue]) == 0
+                && item_amount($item[blue rocket]) > 0;
+            if (rocketReady) {
+                int floor = my_location() == $location[Mer-kin Colosseum] ? 122 : 25;
+                mpTar = min(1, floor / to_float(my_maxmp()));
+                mpLow = mpTar;
+            } else {
+                mpTar = min(1, 400 / to_float(my_maxmp()));
+                mpLow = min(mpTar, lowIOTMMPFloor() / to_float(my_maxmp()));
+            }
         } else {
             mpTar = min(1, affordableMP(250) / to_float(my_maxmp()));
             mpLow = min(mpTar, max(mpTar * 0.5, fightMP() / to_float(my_maxmp())));
@@ -307,6 +317,36 @@ string DropsItems;
         set_property("mpAutoRecovery",       mpAutoRecovery);
         set_property("mpAutoRecoveryTarget", mpAutoRecoveryTarget);
         mpTargetSet = mpAutoRecoveryTarget;
+    }
+
+    // Once Glowing Blue wears off (while Everything Looks Blue is active), grab VIP MP/Myst buffs:
+    // Mental A-cue-ity (pool table) and Spaced Out (photo booth).
+    void guideVIPMPBuffs() {
+        if (!guideRoute() || item_amount($item[Clan VIP Lounge key]) == 0)
+            return;
+        if (have_effect($effect[Everything Looks Blue]) == 0 || have_effect($effect[Glowing Blue]) > 0)
+            return;
+        effect poolEf = $effect[Mental A-cue-ity];
+        if (have_effect(poolEf) == 0 && to_int(get_property("_poolGames")) < 3) {
+            if (!cli_execute(poolEf.default))
+                print("Couldn't get " + poolEf + " from the clan pool table.", "red");
+        }
+        effect boothEf = $effect[Spaced Out];
+        if (have_effect(boothEf) == 0 && to_int(get_property("_photoBoothEffects")) < 3 && loungeHas("photobooth.gif")) {
+            if (!cli_execute(boothEf.default))
+                print("Couldn't get " + boothEf + " from the clan photo booth.", "red");
+        }
+    }
+
+    // Buys a blue rocket from the clan fireworks shop when MP is wanted and Everything Looks Blue is off.
+    void guideBlueRocketPrep() {
+        item rocket = $item[blue rocket];
+        if (!blueRocketWanted() || item_amount(rocket) > 0)
+            return;
+        if (item_amount($item[Clan VIP Lounge key]) == 0)
+            return;
+        if (!retrieve_item(1, rocket))
+            print("Couldn't buy a " + rocket + " from the clan fireworks shop.", "red");
     }
 
     // Defined with the quest steps below.
@@ -633,7 +673,9 @@ string DropsItems;
         if (my_adventures() == 0)
             abort("Out of adventures before " + loc + ". Eat or drink, then rerun.");
         // Re-caps MP recovery at the meat on hand, unless a phase has set its own target since.
-        if (get_property("mpAutoRecoveryTarget") == mpTargetSet)
+        guideVIPMPBuffs();
+        guideBlueRocketPrep();
+        if (get_property("mpAutoRecoveryTarget") == mpTargetSet || blueRocketWanted())
             setMPRecovery();
         clearGoals();
         scimitarAway();
@@ -3585,7 +3627,7 @@ string DropsItems;
                     if (item_amount(it) == 0 && !retrieve_item(1, it))
                         abort("Couldn't buy " + it + " from Doc Galaktik; check meat and autoSatisfyWithNPCs.");
                 }
-				if (have_skill($skill[Cannelloni Cocoon]) && !use_skill(1, $skill[Cannelloni Cocoon])) {
+                if (have_skill($skill[Cannelloni Cocoon]) && !use_skill(1, $skill[Cannelloni Cocoon])) {
                     abort("Couldn't cast Cannelloni Cocoon before Yog-Urt; check MP or status effects.");
                 }
                 // Null Afternoon stands in for the delevelers while it lasts.

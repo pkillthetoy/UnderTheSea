@@ -3325,6 +3325,14 @@ string guideRegen() {
     return guideRoute() ? ", 0.1 mp regen" : "";
 }
 
+// Guide route: want a blue rocket whenever we're below the 400 MP target and Everything Looks Blue is off.
+boolean blueRocketWanted() {
+    return guideRoute()
+        && have_effect($effect[Everything Looks Blue]) == 0
+        && have_effect($effect[Glowing Blue]) == 0
+        && my_mp() < 400;
+}
+
 // ─── LOW IOTM FINISHER MATH ───────────────────────────────────────────────────
 // Pure estimates for the CCS finisher: an attack, Saucestorm or Saucegeyser, at low rolls.
 
@@ -5117,6 +5125,44 @@ void eatPastaAndSardines() {
         print("Low IOTM diet: couldn't eat the " + $item[Aldebaran sardines] + ".", "red");
 }
 
+// Prepares and eats up to 2 spinal tapas (BCZ) after the legendary pasta sets up its stomach charges,
+// doubling each Tapased Out buff to 60 turns (120 total).
+void eatSpinalTapas() {
+    item bcz = $item[blood cubic zirconia];
+    item tapas = $item[spinal tapas];
+    skill prep = $skill[BCZ: Prepare Spinal Tapas];
+    if (!guideRoute() || available_amount(bcz) == 0)
+        return;
+    if (to_int(get_property("legendaryNoodlesStomach")) == 0)
+        return;
+    int eaten = to_int(get_property("_utsSpinalTapasEaten"));
+    while (eaten < 2 && fullness_limit() - my_fullness() >= 1) {
+        if (item_amount(tapas) == 0) {
+            item prev = equipped_item($slot[acc3]);
+            boolean swapped = !have_equipped(bcz) && equip($slot[acc3], bcz);
+            try {
+                if (!have_equipped(bcz)) {
+                    print("Low IOTM diet: couldn't equip " + bcz + " to prepare " + tapas + ".", "red");
+                    return;
+                }
+                if (!use_skill(1, prep)) {
+                    print("Low IOTM diet: couldn't cast " + prep + ".", "red");
+                    return;
+                }
+            } finally {
+                if (swapped)
+                    equip($slot[acc3], prev);
+            }
+        }
+        if (item_amount(tapas) == 0 || !eat(1, tapas)) {
+            print("Low IOTM diet: couldn't eat " + tapas + ".", "red");
+            return;
+        }
+        eaten += 1;
+        set_property("_utsSpinalTapasEaten", to_string(eaten));
+    }
+}
+
 // Guide diet: legendary pasta, Aldebaran sardines at double Fishy, then
 // Centauri fish wine and the astral pilsners under Ode. What can't happen now
 // waits for the Fishy and zero adventure steps in post_adv().
@@ -5128,8 +5174,11 @@ void lowIOTMDiet() {
     int pastaHeld;
     foreach it in pasta_prices
         pastaHeld += item_amount(it);
-    eatLegendPizza(nigiriKeep() + (item_amount($item[Aldebaran sardines]) > 0 ? 2 : 0) + (pastaHeld > 0 ? 1 : 0));
+    int tapasKeep = (available_amount($item[blood cubic zirconia]) > 0 && to_int(get_property("_utsSpinalTapasEaten")) < 2)
+        ? (2 - to_int(get_property("_utsSpinalTapasEaten"))) : 0;
+    eatLegendPizza(nigiriKeep() + (item_amount($item[Aldebaran sardines]) > 0 ? 2 : 0) + (pastaHeld > 0 ? 1 : 0) + tapasKeep);
     eatPastaAndSardines();
+    eatSpinalTapas();
     if (item_amount($item[astral six-pack]) > 0 && !use(1, $item[astral six-pack]))
         print("Low IOTM diet: couldn't open the " + $item[astral six-pack] + ".", "red");
     if (item_amount($item[Centauri fish wine]) + item_amount($item[astral pilsner]) == 0
