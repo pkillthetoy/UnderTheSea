@@ -713,7 +713,7 @@ string DropsItems;
         }
         if (available_amount($item[troutsers]) == 0 && item_amount($item[Clan VIP Lounge key]) > 0
             && get_property("_floundryItemCreated") != "true"
-            && !cli_execute("create troutsers")) {
+            && !create(1, $item[troutsers])) {
             print("Couldn't grab " + $item[troutsers] + " from the Clan Floundry.", "red");
         }
 
