@@ -677,7 +677,6 @@ string DropsItems;
         // gating on the counter skips the retry for exactly the account that
         // holds a duplicate and is short a prop. A spent booth just declines.
         if (!sheriffOutfit() && item_amount($item[Clan VIP Lounge key]) > 0){
-            visit_url("showclan.php?whichclan=90485&action=joinclan&confirm=on");
             foreach it in $items[sheriff pistol, sheriff moustache, sheriff badge]
                 if (available_amount(it) == 0 && loungeHas("photobooth.gif") && !cli_execute("photobooth item " + it))
                     print("Couldn't borrow the " + it + " from the photo booth.", "red");
@@ -3543,9 +3542,17 @@ string DropsItems;
                     farmPrayerbeads();
                     continue;
                 }
-                if (!cli_execute("acquire waterlogged scroll of healing, sea gel, Doc Galaktik's Pungent Unguent, Doc Galaktik's Homeopathic Elixir"
-                    + (have_skill($skill[Cannelloni Cocoon]) ? "; cast cannel" : "")))
-                    abort("Couldn't buy the Yog-Urt healing items or cast Cannelloni Cocoon; see the message above.");
+                foreach it in $items[waterlogged scroll of healing, sea gel] {
+                    if (item_amount(it) == 0 && !buy($coinmaster[Wet Crap For Sale], 1, it))
+                        abort("Couldn't buy " + it + " from Wet Crap For Sale; check sand pennies.");
+                }
+                foreach it in $items[Doc Galaktik's Pungent Unguent, Doc Galaktik's Homeopathic Elixir] {
+                    if (item_amount(it) == 0 && !retrieve_item(1, it))
+                        abort("Couldn't buy " + it + " from Doc Galaktik; check meat and autoSatisfyWithNPCs.");
+                }
+                if (have_skill($skill[Cannelloni Cocoon]) && !use_skill($skill[Cannelloni Cocoon])) {
+                    abort("Couldn't cast Cannelloni Cocoon before Yog-Urt; check MP or status effects.");
+                }
                 // Null Afternoon stands in for the delevelers while it lasts.
                 // The low IOTM guide fights Yog-Urt without delevelers.
                 if (have_effect($effect[null afternoon]) == 0 && !guideRoute()) {

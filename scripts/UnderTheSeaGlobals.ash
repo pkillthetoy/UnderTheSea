@@ -3543,14 +3543,14 @@ void trainset() {
     int [int] slots = {
         (pos)     % 8: 8,   // next station
         (pos + 1) % 8: 1,
-        (pos + 2) % 8: 15,
-        (pos + 3) % 8: 20,
-        (pos + 4) % 8: 3,
-        (pos + 5) % 8: 7,
-        (pos + 6) % 8: 2,
-        (pos + 7) % 8: 19
+        (pos + 2) % 8: 2,
+        (pos + 3) % 8: 4,
+        (pos + 4) % 8: 5,
+        (pos + 5) % 8: 9,
+        (pos + 6) % 8: 11,
+        (pos + 7) % 8: 12
     };
-    visit_url("choice.php?forceoption=0?whichchoice=1485&option=1"
+    visit_url("choice.php?forceoption=0&whichchoice=1485&option=1"
         + "&slot%5B0%5D=" + slots[0]
         + "&slot%5B1%5D=" + slots[1]
         + "&slot%5B2%5D=" + slots[2]
@@ -3983,12 +3983,12 @@ string [int] freeSrcOrder = split_string("darts,springaway,curveball,springkick,
 
 // The fight page's skill dropdown, or "" when the page has none.
 string fightSkillMenu(string page_text) {
-    int start = index_of(page_text, "<select name=whichskill>");
+    int start = index_of(page_text, "&lt;select name=whichskill&gt;");
     if (start < 0)
         start = index_of(page_text, "<select name=\"whichskill\">");
     if (start < 0)
         return "";
-    int stop = index_of(page_text, "</select>", start);
+    int stop = index_of(page_text, "&lt;/select&gt;", start);
     if (stop < 0)
         return "";
     return substring(page_text, start, stop);
@@ -4024,8 +4024,8 @@ boolean instakillImmune(monster mob) {
     return false;
 }
 
-// One gate token. skill:<id> is offered in the dropdown, equip:<a|b> is worn,
-// inv:/throw:<item> is held (throw is also the action), runaway marks the action.
+// One gate token. skill:&lt;id&gt; is offered in the dropdown, equip:<a|b> is worn,
+// inv:/throw:&lt;item&gt; is held (throw is also the action), runaway marks the action.
 boolean freeSrcGateOk(string token, string menu) {
     int colon = index_of(token, ":");
     string key = colon < 0 ? token : substring(token, 0, colon);
