@@ -3,12 +3,12 @@ import UnderTheSeaGlobals.ash;
 // 1 when the fight page's skill dropdown lists the skill's id, 0 when it doesn't, -1 with no dropdown.
 // Matches the id because %fn and *dent names differ from the page text.
 int dropdownLists(string page_text, skill sk) {
-    int start = index_of(page_text, "<select name=whichskill>");
+    int start = index_of(page_text, "&lt;select name=whichskill&gt;");
     if (start < 0)
         start = index_of(page_text, "<select name=\"whichskill\">");
     if (start < 0)
         return -1;
-    int stop = index_of(page_text, "</select>", start);
+    int stop = index_of(page_text, "&lt;/select&gt;", start);
     if (stop < 0)
         return -1;
     return contains_text(substring(page_text, start, stop), "value=\"" + to_int(sk) + "\"") ? 1 : 0;
@@ -71,7 +71,19 @@ boolean guideBanish(string page_text) {
         if (batterUpPending(loc) && batterUpReady() && skillOffered(page_text, $skill[Batter Up!])) {
             set_property("_utsBatterTried", to_string(mob));
             buffer batted = use_skill($skill[Batter Up!]);
-        } else if (snoke && !snokebombReserved(loc, mob) && !banishUsedAtYourLocation("snokebomb")) {
+        } else if (acornGuideBanishReady(mob)
+            && (skillOffered(page_text, $skill[Concerto de los Muertos])
+                || skillOffered(page_text, $skill[Chiasso de los Muertos])
+                || contains_text(page_text, "value=\"7603\""))) {
+            set_property("_utsGuideAcornFight", get_property("_lastCombatStarted"));
+            if (have_skill($skill[Concerto de los Muertos])) {
+                buffer acorn = use_skill($skill[Concerto de los Muertos]);
+            } else {
+                buffer acorn = use_skill($skill[Chiasso de los Muertos]);
+            }
+        } else if (snoke && !snokebombReserved(loc, mob) && !banishUsedAtYourLocation("snokebomb")
+            && (get_property("_utsGuideAcornFight") == ""
+                || get_property("_utsGuideAcornFight") != get_property("_lastCombatStarted"))) {
             buffer bombed = use_skill($skill[Snokebomb]);
         }
     } else if ((snokeTargets(loc) contains mob) && snoke && banished("snokebomb") != mob) {
@@ -529,7 +541,7 @@ void colosseumCombatFight(string page_text) {
     }
 }
 
-// True once the item has been thrown this fight; _lastCombatActions lists throws as "it<id>;".
+// True once the item has been thrown this fight; _lastCombatActions lists throws as "it&lt;id&gt;;".
 boolean itemUsedThisCombat(item it) {
     return contains_text(get_property("_lastCombatActions"), "it" + to_int(it) + ";");
 }
@@ -790,12 +802,12 @@ void guideCorralFight(string page_text) {
 string noteScreechReady(string page_text) {
     if (my_familiar() != $familiar[Patriotic Eagle] || current_round() < 1)
         return "";
-    int start = index_of(page_text, "<select name=whichskill>");
+    int start = index_of(page_text, "&lt;select name=whichskill&gt;");
     if (start < 0)
         start = index_of(page_text, "<select name=\"whichskill\">");
     if (start < 0)
         return "";
-    int stop = index_of(page_text, "</select>", start);
+    int stop = index_of(page_text, "&lt;/select&gt;", start);
     if (stop < 0)
         return "";
     string ready = contains_text(substring(page_text, start, stop), "value=\"7451\"") ? "true" : "false";

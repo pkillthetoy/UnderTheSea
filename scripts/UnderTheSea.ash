@@ -610,6 +610,7 @@ string DropsItems;
             setMPRecovery();
         clearGoals();
         scimitarAway();
+        guideAcornSwap(loc);
         string before = advMark(loc);
         int meat = my_meat();
         adv1(loc);

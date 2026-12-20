@@ -3239,6 +3239,38 @@ boolean restWouldCostFury() {
     return batterUpPending(my_location());
 }
 
+// Guide route fallback banish: Legendary Acorndion (Concerto / Chiasso de los Muertos).
+boolean acornGuideBanishPossible() {
+    return guideRoute() && available_amount($item[legendary acorndion]) > 0 && my_maxmp() >= 8;
+}
+
+boolean acornGuideBanishReady(monster mob) {
+    return acornGuideBanishPossible() && acorndionWorn() && my_mp() >= 8
+        && !is_banished(mob)
+        && (get_property("_utsGuideAcornFight") == ""
+            || get_property("_utsGuideAcornFight") != get_property("_lastCombatStarted"));
+}
+
+// Equips the Legendary Acorndion via inv_equip.php (so non-AT classes can wield it)
+// when Batter Up! is unavailable and a guide banish is pending for loc.
+void guideAcornSwap(location loc) {
+    if (!acornGuideBanishPossible() || batterUpPossible() || !batterUpPending(loc))
+        return;
+    if (gladiatorTrainingPhase() || acorndionWorn())
+        return;
+    item currentWeapon = equipped_item($slot[weapon]);
+    if ($items[rusted-out shootin' iron, cozy scimitar, pro skateboard, Mer-kin digpick] contains currentWeapon)
+        return;
+    boolean breathes = boolean_modifier("Adventure Underwater");
+    visit_url("inv_equip.php?pwd&which=2&action=equip&whichitem=" + to_int($item[legendary acorndion]) + "&ajax=1");
+    if (!acorndionWorn())
+        cli_execute("refresh equip");
+    if (acorndionWorn() && breathes && !boolean_modifier("Adventure Underwater")) {
+        print("Acorndion cost underwater breathing in " + loc + "; restoring " + currentWeapon + ".", "red");
+        equip($slot[weapon], currentWeapon);
+    }
+}
+
 // The VIP pool's swim sprints need a Clan VIP Lounge key in inventory and the pool unused today.
 boolean poolSprintOpen(int keys, boolean usedToday) {
     return keys > 0 && !usedToday;
