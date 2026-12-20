@@ -4753,7 +4753,8 @@ string DropsItems;
 
     boolean combJellyWanted() {
         return item_amount($item[comb jelly]) == 0 && have_effect($effect[Jelly Combed]) == 0
-            && get_property("questS02Monkees") != "finished";
+            && get_property("questS02Monkees") != "finished"
+            && get_property(pearlClaimed[$location[The Marinara Trench]]) != "true";
     }
 
     // Stage 1's zone: the Marinara Trench for the comb jelly, Madness Reef for the Economist, else lasso training
@@ -4836,7 +4837,7 @@ string DropsItems;
             if (why != last)
                 print("Pearl zones stage 1: " + why, "blue");
             last = why;
-            if (!jelly && !scales)
+            if (!scales)
                 guidePearlTurns[zone] += 1;
             if (sneak)
                 guideEconomistGear(zone);
