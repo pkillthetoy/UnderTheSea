@@ -12,6 +12,30 @@ familiar chosenFamiliar = $familiar[none]; //For
 string DropsItems;
 
 // ─── MOOD ─────────────────────────────────────────────────────────────────────
+    boolean sandwormWanted() {
+        if (!have_familiar($familiar[Baby Sandworm]))
+            return false;
+        if (to_int(get_property("_utsAguaUsed")) >= 3)
+            return false;
+        if (spleen_limit() - my_spleen_use() < 4)
+            return false;
+        return available_amount($item[little bitty bathysphere]) > 0
+            || have_effect($effect[driving waterproofly]) > 0;
+    }
+
+    void useSandwormAgua() {
+        item agua = $item[agua de vida];
+        while (item_amount(agua) > 0
+            && to_int(get_property("_utsAguaUsed")) < 3
+            && spleen_limit() - my_spleen_use() >= 4) {
+            if (!use(1, agua)) {
+                print("Couldn't use " + agua + ".", "red");
+                break;
+            }
+            set_property("_utsAguaUsed", to_string(to_int(get_property("_utsAguaUsed")) + 1));
+        }
+    }
+
     void use_familiar(string mod){
         if (mod == "-combat"){
             foreach fam in $familiars[peace turkey, disgeist]{
@@ -29,13 +53,17 @@ string DropsItems;
                 }
             }
         }
-        if (mod == "exp"){
+        if (mod == "exp" || mod == "exp_colosseum"){
             //This is for the bosses to get some exp out of them, has to be a no attack fam
             foreach fam in $familiars[chest mimic,Melodramedary,cooler yeti,cookbookbat]{
                 if (have_familiar(fam)){
                     use_familiar(fam);
                     return;
                 }
+            }
+            if (mod == "exp" && sandwormWanted()) {
+                use_familiar($familiar[Baby Sandworm]);
+                return;
             }
             // Any owned familiar that cannot hurt the monster, underwater ones first.
             familiar calm = $familiar[none];
@@ -614,6 +642,7 @@ string DropsItems;
         string before = advMark(loc);
         int meat = my_meat();
         adv1(loc);
+        useSandwormAgua();
         string after = advMark(loc);
         advNoopCount = advNoops(advLastMark, before, after, meat, my_meat(), advNoopCount);
         advLastMark = after;
@@ -4038,7 +4067,7 @@ string DropsItems;
                         + gladiatorMovesKnown(weapon) + " of its 3 counter moves. Train it with Furious Wallop underwater, then rerun.");
                 if (gladiatorMovesKnown(weapon) < 3)
                     print("The " + weapon + " knows " + gladiatorMovesKnown(weapon) + " of 3 counter moves. A special it can't answer is attacked through, or run from for a bust or neutrality.", "red");
-                use_familiar("exp");
+                use_familiar("exp_colosseum");
                 guideColosseumCombatBuffs();
                 string attackStat = weapon_type(weapon) == $stat[moxie] ? "mox" : "mus";
                 // Rounds 13 to 15 are champions with Init 100.
@@ -4501,8 +4530,13 @@ string DropsItems;
     void guidePearlGear(location zone, string extra) {
         string res = pearlZoneRes[zone];
         set_location(zone);
-        if (guidePearlFamiliar == $familiar[none] || !use_familiar(guidePearlFamiliar))
+        if (guidePearlFamiliar != $familiar[none] && use_familiar(guidePearlFamiliar)) {
+            // Active pearl familiar (e.g. Gelatinous Cubeling) keeps priority.
+        } else if (($locations[The Briniest Deepests, The Dive Bar] contains zone) && sandwormWanted()) {
+            use_familiar($familiar[Baby Sandworm]);
+        } else {
             use_familiar("itdrop");
+        }
         mood(to_string(replace_string(res, " ", "")));
         mood("itdrop");
         tempEquipment("200 " + res + " 18 max, item drop, sea" + guideRegen(), extra + guideWeapon(zone, false) + bathysphere($item[none]));
