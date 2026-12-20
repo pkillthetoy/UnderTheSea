@@ -711,6 +711,12 @@ string DropsItems;
                 if (available_amount(it) == 0 && loungeHas("photobooth.gif") && !cli_execute("photobooth item " + it))
                     print("Couldn't borrow the " + it + " from the photo booth.", "red");
         }
+        if (available_amount($item[troutsers]) == 0 && item_amount($item[Clan VIP Lounge key]) > 0
+            && get_property("_floundryItemCreated") != "true"
+            && !cli_execute("create troutsers")) {
+            print("Couldn't grab " + $item[troutsers] + " from the Clan Floundry.", "red");
+        }
+
         // The props only buy three free kills, so a run without them is a run
         // three turns longer. Every site that would dress them checks for them.
         if (!sheriffOutfit() && have_item($item[Clan VIP Lounge key]))
