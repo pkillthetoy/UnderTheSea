@@ -4021,6 +4021,11 @@ string DropsItems;
                     abort("Out of adventures in the Mer-kin Colosseum after " + won + " of 15 rounds.");
                 if (visits >= 25)
                     abort(visits + " visits to the Mer-kin Colosseum and " + won + " of 15 rounds won. Check the fights, then rerun.");
+                if (have_effect($effect[Everything Looks Blue]) == 0 && have_effect($effect[Glowing Blue]) == 0
+                    && item_amount($item[blue rocket]) > 0) {
+                    print("Blue rocket is ready in inventory, but the Colosseum needs Eggsplosion on round 1. Adventure elsewhere once to throw the blue rocket, then rerun.", "blue");
+                    abort("Blue rocket waiting before the Mer-kin Colosseum.");
+                }
                 visits += 1;
                 if (!use_familiar(fam))
                     abort("Couldn't take the " + fam + " to the Mer-kin Colosseum.");

@@ -845,6 +845,12 @@ void main(int round, monster mob, string page_text) {
         return;
     }
     if (get_property("_utsPearlFarm") == "true") {
+        if (guideRoute() && current_round() > 0 && item_amount($item[blue rocket]) > 0
+            && have_effect($effect[Everything Looks Blue]) == 0
+            && have_effect($effect[Glowing Blue]) == 0) {
+            print("Throwing blue rocket...", "blue");
+            throw_item($item[blue rocket]);
+        }
         noteScreechReady(page_text);
         free_kill(page_text, false);
         cleanUp();
@@ -895,6 +901,15 @@ void main(int round, monster mob, string page_text) {
     }
 
     lectureOnRelativity(last_monster(), page_text);
+    // Blue rocket: fills 1k MP after each adventure for 10 turns (Glowing Blue).
+    if (guideRoute() && current_round() > 0 && item_amount($item[blue rocket]) > 0
+        && have_effect($effect[Everything Looks Blue]) == 0
+        && have_effect($effect[Glowing Blue]) == 0
+        && last_monster() != $monster[sea cowboy] && last_monster() != $monster[magic dragonfish]
+        && !($locations[Mer-kin Colosseum, Mer-kin Temple (Left Door), Mer-kin Temple (Center Door)] contains my_location())) {
+        print("Throwing blue rocket...", "blue");
+        throw_item($item[blue rocket]);
+    }
     // No bang potions on the magic dragonfish, so the kill starts at once.
     // The Colosseum's opener needs round 1, and Shub-Jigguwatt punishes anything but an attack.
     if (guideRoute() && last_monster() != $monster[sea cowboy] && last_monster() != $monster[magic dragonfish]
