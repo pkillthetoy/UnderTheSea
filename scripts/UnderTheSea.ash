@@ -1790,7 +1790,10 @@ string DropsItems;
         location zone = pearlLoc[ps];
         string res = pearlRes[ps];
         set_location(zone);
-        use_familiar("-combat");
+        if (have_familiar($familiar[peace turkey]) || have_familiar($familiar[disgeist]))
+            use_familiar("-combat");
+        else
+            use_familiar("exp");
         mood(to_string(replace_string(res, " ", "")));
         mood("-combat");
         tempEquipment("200 " + res + " 18 max, -combat, sea" + guideRegen(), guideWeapon(zone, true)
