@@ -141,7 +141,7 @@ string DropsItems;
                 break;
             case "-combat":
                 foreach ef in $effects[the sonata of sneakiness, ultra-soft steps,
-                    Wild and Westy!, hiding from seekers, life goals,
+                    hiding from seekers, life goals,
                     Smooth Movements, Apriling Band Patrol Beat,
                     silent running, feeling lonely] {
                     if (have_effect(ef) == 0) {
@@ -149,8 +149,6 @@ string DropsItems;
                             && item_amount($item[ultra-soft ferns]) == 0) continue;
                         if (ef == $effect[life goals]
                             && item_amount($item[Life Goals Pamphlet]) == 0) continue;
-                        if (ef == $effect[Wild and Westy!]
-                            && (to_int(get_property("_photoBoothEffects")) >= 3 || !loungeHas("photobooth.gif"))) continue;
                         if (ef == $effect[Apriling Band Patrol Beat] && (available_amount($item[apriling band helmet]) == 0 || total_turns_played() < to_int(get_property("nextAprilBandTurn")))) continue;
                         if (ef == $effect[silent running]
                             && !poolSprintOpen(item_amount($item[Clan VIP Lounge key]), get_property("_olympicSwimmingPool") == "true")) continue;
@@ -332,9 +330,13 @@ string DropsItems;
                 print("Couldn't get " + poolEf + " from the clan pool table.", "red");
         }
         effect boothEf = $effect[Spaced Out];
-        if (have_effect(boothEf) == 0 && to_int(get_property("_photoBoothEffects")) < 3 && loungeHas("photobooth.gif")) {
-            if (!cli_execute(boothEf.default))
+        int tries = 0;
+        while (to_int(get_property("_photoBoothEffects")) < 3 && tries < 3 && loungeHas("photobooth.gif")) {
+            tries += 1;
+            if (!cli_execute(boothEf.default)) {
                 print("Couldn't get " + boothEf + " from the clan photo booth.", "red");
+                break;
+            }
         }
     }
 
