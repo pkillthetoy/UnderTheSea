@@ -3326,15 +3326,19 @@ string guideRegen() {
 }
 
 // Guide route: 1st blue rocket fires whenever MP < 400 and Everything Looks Blue is off;
-// 2nd blue rocket is saved specifically for the end of The Caliginous Abyss (momSeaMonkeeProgress >= 36)
-// so Glowing Blue carries full MP into the Colosseum.
+// Blue rocket is saved on its 2nd use for the end of The Caliginous Abyss (momSeaMonkeeProgress >= 36)
+// so Glowing Blue carries full MP into the Colosseum regardless of current MP.
+boolean abyssRocketTime() {
+    return get_property("questS02Monkees") == "step12"
+        && to_int(get_property("momSeaMonkeeProgress")) >= 36;
+}
+
 boolean blueRocketTimingOk() {
     int thrown = to_int(get_property("_utsBlueRocketsThrown"));
     if (thrown >= 2)
         return false;
     if (thrown == 1)
-        return my_location() == $location[The Caliginous Abyss]
-            && to_int(get_property("momSeaMonkeeProgress")) >= 36;
+        return abyssRocketTime();
     return true;
 }
 
@@ -3345,7 +3349,7 @@ boolean blueRocketWanted() {
         return false;
     if (!blueRocketTimingOk())
         return false;
-    return to_int(get_property("_utsBlueRocketsThrown")) == 1 || my_mp() < 400;
+    return abyssRocketTime() || my_mp() < 400;
 }
 
 // ─── LOW IOTM FINISHER MATH ───────────────────────────────────────────────────

@@ -3956,8 +3956,46 @@ string DropsItems;
                 abort("Grandma wouldn't make the " + piece + " from a crappy piece and the " + part[piece] + ".");
     }
 
+    // Prepares and eats 1 spinal tapas for the Mysticality / spell damage boost before the Colosseum.
+    void guideColosseumTapas() {
+        if (get_property("_utsColosseumTapasEaten") == "true")
+            return;
+        item bcz = $item[blood cubic zirconia];
+        item tapas = $item[spinal tapas];
+        skill prep = $skill[BCZ: Prepare Spinal Tapas];
+        if (available_amount(bcz) == 0 && item_amount(tapas) == 0)
+            return;
+        if (fullness_limit() - my_fullness() < 1) {
+            print("No fullness left to eat " + tapas + " for the Mer-kin Colosseum.", "red");
+            return;
+        }
+        if (item_amount(tapas) == 0) {
+            item prev = equipped_item($slot[acc3]);
+            boolean swapped = !have_equipped(bcz) && equip($slot[acc3], bcz);
+            try {
+                if (!have_equipped(bcz)) {
+                    print("Couldn't equip " + bcz + " to prepare " + tapas + " for the Mer-kin Colosseum.", "red");
+                    return;
+                }
+                if (!use_skill(1, prep)) {
+                    print("Couldn't cast " + prep + " for the Mer-kin Colosseum.", "red");
+                    return;
+                }
+            } finally {
+                if (swapped)
+                    equip($slot[acc3], prev);
+            }
+        }
+        if (item_amount(tapas) == 0 || !eat(1, tapas)) {
+            print("Couldn't eat " + tapas + " for the Mer-kin Colosseum.", "red");
+            return;
+        }
+        set_property("_utsColosseumTapasEaten", "true");
+    }
+
     // mood("colosseum") with each cast checked, plus Song of Sauce.
     void guideColosseumBuffs() {
+        guideColosseumTapas();
         foreach ef in $effects[Carol of the Hells, Song of Sauce, Ultraheart, Elron's Explosive Etude, Big, Favored by Lyle,
             The Magical Mojomuscular Melody, Tubes of Universal Meat, Mariachi Moisture, Everybody Calls Him Gorgon] {
             if (have_effect(ef) > 0 || (to_skill(ef) != $skill[none] && !have_skill(to_skill(ef))))
