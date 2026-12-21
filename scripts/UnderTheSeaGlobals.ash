@@ -3325,12 +3325,27 @@ string guideRegen() {
     return guideRoute() ? ", 0.1 mp regen" : "";
 }
 
-// Guide route: want a blue rocket whenever we're below the 400 MP target and Everything Looks Blue is off.
+// Guide route: 1st blue rocket fires whenever MP < 400 and Everything Looks Blue is off;
+// 2nd blue rocket is saved specifically for the end of The Caliginous Abyss (momSeaMonkeeProgress >= 36)
+// so Glowing Blue carries full MP into the Colosseum.
+boolean blueRocketTimingOk() {
+    int thrown = to_int(get_property("_utsBlueRocketsThrown"));
+    if (thrown >= 2)
+        return false;
+    if (thrown == 1)
+        return my_location() == $location[The Caliginous Abyss]
+            && to_int(get_property("momSeaMonkeeProgress")) >= 36;
+    return true;
+}
+
 boolean blueRocketWanted() {
-    return guideRoute()
-        && have_effect($effect[Everything Looks Blue]) == 0
-        && have_effect($effect[Glowing Blue]) == 0
-        && my_mp() < 400;
+    if (!guideRoute()
+        || have_effect($effect[Everything Looks Blue]) > 0
+        || have_effect($effect[Glowing Blue]) > 0)
+        return false;
+    if (!blueRocketTimingOk())
+        return false;
+    return to_int(get_property("_utsBlueRocketsThrown")) == 1 || my_mp() < 400;
 }
 
 // ─── LOW IOTM FINISHER MATH ───────────────────────────────────────────────────

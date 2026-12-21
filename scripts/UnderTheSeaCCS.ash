@@ -847,8 +847,10 @@ void main(int round, monster mob, string page_text) {
     if (get_property("_utsPearlFarm") == "true") {
         if (guideRoute() && current_round() > 0 && item_amount($item[blue rocket]) > 0
             && have_effect($effect[Everything Looks Blue]) == 0
-            && have_effect($effect[Glowing Blue]) == 0) {
+            && have_effect($effect[Glowing Blue]) == 0
+            && blueRocketTimingOk()) {
             print("Throwing blue rocket...", "blue");
+            set_property("_utsBlueRocketsThrown", to_string(to_int(get_property("_utsBlueRocketsThrown")) + 1));
             throw_item($item[blue rocket]);
         }
         noteScreechReady(page_text);
@@ -905,9 +907,11 @@ void main(int round, monster mob, string page_text) {
     if (guideRoute() && current_round() > 0 && item_amount($item[blue rocket]) > 0
         && have_effect($effect[Everything Looks Blue]) == 0
         && have_effect($effect[Glowing Blue]) == 0
+        && blueRocketTimingOk()
         && last_monster() != $monster[sea cowboy] && last_monster() != $monster[magic dragonfish]
         && !($locations[Mer-kin Colosseum, Mer-kin Temple (Left Door), Mer-kin Temple (Center Door)] contains my_location())) {
         print("Throwing blue rocket...", "blue");
+        set_property("_utsBlueRocketsThrown", to_string(to_int(get_property("_utsBlueRocketsThrown")) + 1));
         throw_item($item[blue rocket]);
     }
     // No bang potions on the magic dragonfish, so the kill starts at once.
