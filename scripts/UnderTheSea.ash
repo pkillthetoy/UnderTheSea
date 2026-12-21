@@ -28,7 +28,7 @@ string DropsItems;
         while (item_amount(agua) > 0
             && to_int(get_property("_utsAguaUsed")) < 3
             && spleen_limit() - my_spleen_use() >= 4) {
-            if (!use(1, agua)) {
+            if (!chew(1, agua)) {
                 print("Couldn't use " + agua + ".", "red");
                 break;
             }
