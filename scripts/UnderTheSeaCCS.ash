@@ -1638,15 +1638,21 @@ void main(int round, monster mob, string page_text) {
                         contains_text(seen, "If you were a <b>runner</b>"));
                     string act = colosseumSpellAction(last_monster().boss, neutral, bustLeft, passNow, passPlan, current_round(),
                         hpLow, spell != $skill[none]);
+                    if (act == "run") {
+                        print("Colosseum wanted to run (round=" + current_round() + ", boss=" + last_monster().boss
+                            + ", neutral=" + neutral + ", bustLeft=" + bustLeft + ", hpLow=" + hpLow
+                            + ", spell=" + spell + ", pass=" + pass + ", passNow=" + passNow
+                            + ", passPlan=" + passPlan + ", MP=" + my_mp() + "/" + my_maxmp()
+                            + ", HP=" + my_hp() + "/" + my_maxhp() + ").", "red");
+                        abort("Colosseum fight against " + last_monster() + " tried to run away. Finish it in the relay browser, then rerun.");
+                    }
                     int round = current_round();
                     if (act == "spell")
                         seen = to_string(use_skill(spell));
                     else if (act == "pass")
                         seen = to_string(use_skill(pass));
-                    else if (act == "attack")
-                        seen = to_string(attack());
                     else
-                        seen = to_string(runaway());
+                        seen = to_string(attack());
                     stuck = current_round() == round ? stuck + 1 : 0;
                     if (stuck >= 3)
                         abort("The " + act + " against " + last_monster() + " in the Mer-kin Colosseum isn't moving the fight on. Finish it by hand, then rerun.");
