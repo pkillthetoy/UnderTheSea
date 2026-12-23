@@ -3620,6 +3620,30 @@ void trainset() {
         + "&slot%5B7%5D=" + slots[7]);
 }
 
+// Original autosell-item trainset layout, used after all 5 unblemished pearls are held.
+void trainsetOriginal() {
+    int pos = to_int(get_property("trainsetPosition")) % 8;
+    int [int] slots = {
+        (pos)     % 8: 8,   // next station
+        (pos + 1) % 8: 1,
+        (pos + 2) % 8: 15,
+        (pos + 3) % 8: 20,
+        (pos + 4) % 8: 3,
+        (pos + 5) % 8: 7,
+        (pos + 6) % 8: 2,
+        (pos + 7) % 8: 19
+    };
+    visit_url("choice.php?forceoption=0&whichchoice=1485&option=1"
+        + "&slot%5B0%5D=" + slots[0]
+        + "&slot%5B1%5D=" + slots[1]
+        + "&slot%5B2%5D=" + slots[2]
+        + "&slot%5B3%5D=" + slots[3]
+        + "&slot%5B4%5D=" + slots[4]
+        + "&slot%5B5%5D=" + slots[5]
+        + "&slot%5B6%5D=" + slots[6]
+        + "&slot%5B7%5D=" + slots[7]);
+}
+
 // ─── LEPRECONDO ───────────────────────────────────────────────────────────────
 
 string [int] lepRoomToNum = {

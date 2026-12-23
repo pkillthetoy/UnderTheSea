@@ -434,7 +434,10 @@ string DropsItems;
             cli_execute("numberology 69");
         if (to_int(get_property("trainsetPosition")) >= to_int(get_property("lastTrainsetConfiguration")) + 42) {
             visit_url("campground.php?action=workshed");
-            trainset();
+            if (item_amount($item[unblemished pearl]) >= 5)
+                trainsetOriginal();
+            else
+                trainset();
         }
         if (have_effect($effect[resined]) == 0 && item_amount($item[inflammable leaf]) > 50)
             use($item[distilled resin]);
@@ -3632,7 +3635,7 @@ string DropsItems;
                     if (item_amount(it) == 0 && !retrieve_item(1, it))
                         abort("Couldn't buy " + it + " from Doc Galaktik; check meat and autoSatisfyWithNPCs.");
                 }
-                if (have_skill($skill[Cannelloni Cocoon]) && !use_skill(1, $skill[Cannelloni Cocoon])) {
+                if (have_skill($skill[Cannelloni Cocoon]) && my_hp() < my_maxhp() && !use_skill(1, $skill[Cannelloni Cocoon])) {
                     abort("Couldn't cast Cannelloni Cocoon before Yog-Urt; check MP or status effects.");
                 }
                 // Null Afternoon stands in for the delevelers while it lasts.
@@ -4735,6 +4738,10 @@ string DropsItems;
             }
             if (pearlsHeld() < 5)
                 print("No pearl zone left to finish today, with " + pearlsHeld() + " of 5 unblemished pearls.", "red");
+        }
+        if (pearlsHeld() >= 5 && to_int(get_property("trainsetPosition")) >= to_int(get_property("lastTrainsetConfiguration")) + 42) {
+            visit_url("campground.php?action=workshed");
+            trainsetOriginal();
         }
         gladiatorTrainingSink();
     }
