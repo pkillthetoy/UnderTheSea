@@ -3374,6 +3374,7 @@ boolean blueRocketWanted() {
 void guideGlowingBluePrecast() {
     if (!guideRoute()
         || have_effect($effect[Glowing Blue]) == 0
+        || turns_played() >= 50
         || abyssRocketTime()
         || my_location() == $location[Mer-kin Colosseum])
         return;
