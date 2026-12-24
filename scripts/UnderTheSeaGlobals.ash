@@ -3340,7 +3340,7 @@ string guideRegen() {
     return guideRoute() ? ", 0.1 mp regen" : "";
 }
 
-// Guide route: 1st blue rocket fires whenever MP < 400 and Everything Looks Blue is off;
+// Guide route: 1st blue rocket fires when MP < 150 or turns_played() > 10 (and Everything Looks Blue is off);
 // Blue rocket is saved on its 2nd use for the end of The Caliginous Abyss (momSeaMonkeeProgress >= 36)
 // so Glowing Blue carries full MP into the Colosseum regardless of current MP.
 boolean abyssRocketTime() {
@@ -3364,7 +3364,7 @@ boolean blueRocketWanted() {
         return false;
     if (!blueRocketTimingOk())
         return false;
-    return abyssRocketTime() || my_mp() < 400;
+    return abyssRocketTime() || my_mp() < 150 || turns_played() > 10;
 }
 
 // ─── LOW IOTM FINISHER MATH ───────────────────────────────────────────────────

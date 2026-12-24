@@ -4480,7 +4480,9 @@ string DropsItems;
                 }
                 // The first visit is a no-turn intro and the second the fight, unless the intro was already seen.
                 // The spell kill's MP in the worn gear. Mafia's recovery is held to it through the intro and the fight.
-                boolean holdMP = guideRoute() && !guideMelee;
+                // Null Afternoon zeroes the Seaceress's Defense, so don't spend meat or rests restoring MP;
+                // the CCS still casts spells if MP is already available and falls back to basic attacks.
+                boolean holdMP = false;
                 int goal = holdMP ? sorceressMP(4000 + max(0, to_int(numeric_modifier("Monster Level"))), sorceressSpellHit(), sauceCastMP(), my_maxmp()) : 0;
                 if (holdMP)
                     guideMeatFor(goal, "the Nautical Seaceress");
