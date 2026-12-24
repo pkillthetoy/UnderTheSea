@@ -3367,6 +3367,78 @@ boolean blueRocketWanted() {
     return abyssRocketTime() || my_mp() < 150 || turns_played() > 10;
 }
 
+// Pre-casts safe buffs while Glowing Blue is active (about 1k MP/turn regen) to keep MP
+// roughly 950 below max. Excludes damage-dealers (Scarysauce), +combat, HP, and Muscle buffs.
+// Non-shruggable -combat skills cap at turn 140 (safe buffer before Colosseum at ~161-168).
+// Safe buffs and shruggable AT songs cap at turn 220 (3 songs used, leaving 1 of 4 slots open).
+void guideGlowingBluePrecast() {
+    if (!guideRoute()
+        || have_effect($effect[Glowing Blue]) == 0
+        || abyssRocketTime()
+        || my_location() == $location[Mer-kin Colosseum])
+        return;
+    int targetMP = max(100, my_maxmp() - 950);
+    if (my_mp() <= targetMP)
+        return;
+    skill [int] ncSkills = {
+        0: $skill[Hide From Seekers],
+        1: $skill[Smooth Movement],
+    };
+    skill [int] safeSkills = {
+        0: $skill[The Sonata of Sneakiness],
+        1: $skill[Fat Leon's Phat Loot Lyric],
+        2: $skill[The Polka of Plenty],
+        3: $skill[Leash of Linguini],
+        4: $skill[Empathy of the Newt],
+        5: $skill[Springy Fusilli],
+        6: $skill[Elemental Saucesphere],
+        7: $skill[Astral Shell],
+        8: to_skill("Who's Going to Pay This Drunken Sailor?"),
+        9: to_skill("Singer's Faithful Ocelot"),
+    };
+    int casts = 0;
+    boolean progress = true;
+    while (progress && casts < 50 && my_mp() > targetMP) {
+        progress = false;
+        foreach i, sk in ncSkills {
+            if (sk == $skill[none] || !have_skill(sk))
+                continue;
+            effect ef = to_effect(sk);
+            int cost = mp_cost(sk);
+            if (ef == $effect[none] || cost <= 0 || my_mp() - cost < targetMP)
+                continue;
+            int cur = have_effect(ef);
+            if (turns_played() + cur >= 140)
+                continue;
+            if (use_skill(1, sk) && have_effect(ef) > cur) {
+                casts += 1;
+                progress = true;
+                break;
+            }
+        }
+        if (progress)
+            continue;
+        foreach i, sk in safeSkills {
+            if (sk == $skill[none] || !have_skill(sk))
+                continue;
+            effect ef = to_effect(sk);
+            int cost = mp_cost(sk);
+            if (ef == $effect[none] || cost <= 0 || my_mp() - cost < targetMP)
+                continue;
+            int cur = have_effect(ef);
+            if (turns_played() + cur >= 220)
+                continue;
+            if (use_skill(1, sk) && have_effect(ef) > cur) {
+                casts += 1;
+                progress = true;
+                break;
+            }
+        }
+    }
+    if (casts > 0)
+        print("Glowing Blue precast: cast " + casts + " safe buff(s); MP now " + my_mp() + "/" + my_maxmp() + ".", "blue");
+}
+
 // ─── LOW IOTM FINISHER MATH ───────────────────────────────────────────────────
 // Pure estimates for the CCS finisher: an attack, Saucestorm or Saucegeyser, at low rolls.
 

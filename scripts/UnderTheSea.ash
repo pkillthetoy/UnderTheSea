@@ -680,6 +680,7 @@ string DropsItems;
         // Re-caps MP recovery at the meat on hand, unless a phase has set its own target since.
         guideVIPMPBuffs();
         guideBlueRocketPrep();
+        guideGlowingBluePrecast();
         if (get_property("mpAutoRecoveryTarget") == mpTargetSet || blueRocketWanted())
             setMPRecovery();
         clearGoals();
@@ -4455,8 +4456,8 @@ string DropsItems;
                     if (!guideNullAfternoon(1))
                         abort("Null Afternoon has run out and no null-day exploit is left for the Nautical Seaceress: Attack 2000, "
                             + "Defense 2500, 4000 HP. Get a null-day exploit, one pull a day, then rerun.");
-                    // The spells go first while MP lasts. Without one the kill is melee.
-                    guideMelee = !have_skill($skill[Saucegeyser]) && !have_skill($skill[Saucestorm]);
+                    // Use melee gear if arriving without enough MP to cast spells (or without a spell).
+                    guideMelee = my_mp() < sorceressSpellGate || (!have_skill($skill[Saucegeyser]) && !have_skill($skill[Saucestorm]));
                 }
                 if (guideMelee) {
                     string attackStat = my_buffedstat($stat[moxie]) > my_buffedstat($stat[muscle]) ? "mox" : "mus";
