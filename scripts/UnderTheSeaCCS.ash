@@ -76,10 +76,14 @@ boolean guideBanish(string page_text) {
                 || skillOffered(page_text, $skill[Chiasso de los Muertos])
                 || contains_text(page_text, "value=\"7603\""))) {
             set_property("_utsGuideAcornFight", get_property("_lastCombatStarted"));
-            if (have_skill($skill[Concerto de los Muertos])) {
-                buffer acorn = use_skill($skill[Concerto de los Muertos]);
+            buffer acorn = have_skill($skill[Concerto de los Muertos])
+                ? use_skill($skill[Concerto de los Muertos])
+                : use_skill($skill[Chiasso de los Muertos]);
+            if (contains_text(acorn, "Legendary acorn planted")) {
+                markGuideAcornZone(loc);
+                print("Guide acorn: banish planted in " + loc + " on " + mob + ".", "blue");
             } else {
-                buffer acorn = use_skill($skill[Chiasso de los Muertos]);
+                print("Guide acorn: no 'Legendary acorn planted' message in " + loc + " on " + mob + ".", "orange");
             }
         } else if (snoke && !snokebombReserved(loc, mob) && !banishUsedAtYourLocation("snokebomb")
             && (get_property("_utsGuideAcornFight") == ""

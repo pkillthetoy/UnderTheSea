@@ -3240,12 +3240,27 @@ boolean restWouldCostFury() {
 }
 
 // Guide route fallback banish: Legendary Acorndion (Concerto / Chiasso de los Muertos).
+// One acorn banish per zone per day; Mafia's banishedMonsters can drop or miss it
+// (e.g. Mer-kin raider in Outpost, school of many in Abyss), so track planted zones ourselves.
+boolean acornGuideZoneDone(location loc) {
+    string prop = get_property("_utsGuideAcornZones");
+    return prop != "" && contains_text("," + prop + ",", "," + to_int(loc) + ",");
+}
+
+void markGuideAcornZone(location loc) {
+    if (acornGuideZoneDone(loc))
+        return;
+    string prop = get_property("_utsGuideAcornZones");
+    set_property("_utsGuideAcornZones", prop + to_int(loc) + ",");
+}
+
 boolean acornGuideBanishPossible() {
     return guideRoute() && available_amount($item[legendary acorndion]) > 0 && my_maxmp() >= 8;
 }
 
 boolean acornGuideBanishReady(monster mob) {
     return acornGuideBanishPossible() && acorndionWorn() && my_mp() >= 8
+        && !acornGuideZoneDone(my_location())
         && !is_banished(mob)
         && (get_property("_utsGuideAcornFight") == ""
             || get_property("_utsGuideAcornFight") != get_property("_lastCombatStarted"));
@@ -3254,7 +3269,7 @@ boolean acornGuideBanishReady(monster mob) {
 // Equips the Legendary Acorndion via inv_equip.php (so non-AT classes can wield it)
 // when Batter Up! is unavailable and a guide banish is pending for loc.
 void guideAcornSwap(location loc) {
-    if (!acornGuideBanishPossible() || batterUpPossible() || !batterUpPending(loc))
+    if (!acornGuideBanishPossible() || batterUpPossible() || acornGuideZoneDone(loc) || !batterUpPending(loc))
         return;
     if (gladiatorTrainingPhase() || acorndionWorn())
         return;
