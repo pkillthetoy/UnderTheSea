@@ -1175,6 +1175,15 @@ void main(int round, monster mob, string page_text) {
             break;
 
         case $location[The Mer-Kin Outpost]:
+            if (current_round() > 0 && last_monster().phylum == $phylum[mer-kin]
+                && get_property("_utsOutpostCircadian") != "true") {
+                skill circadian = to_skill("Recall Facts: Circadian Rhythms");
+                if (circadian != $skill[none] && have_skill(circadian) && skillOffered(page_text, circadian)) {
+                    buffer circ = use_skill(circadian);
+                    set_property("_utsOutpostCircadian", "true");
+                    print("Outpost: cast Recall Facts: Circadian Rhythms on " + last_monster() + ".", "blue");
+                }
+            }
             if (to_int(get_property("lassoTrainingCount")) < 20
                 && (my_path().id == 0 || (have_equipped($item[sea cowboy hat])
                     && have_equipped($item[sea chaps]) && item_amount($item[sea lasso]) > 0)))
