@@ -5183,8 +5183,8 @@ void eatPastaAndSardines() {
         print("Low IOTM diet: couldn't eat the " + $item[Aldebaran sardines] + ".", "red");
 }
 
-// Prepares and eats up to 2 spinal tapas (BCZ) after the legendary pasta sets up its stomach charges,
-// doubling each Tapased Out buff to 60 turns (120 total).
+// Prepares and eats 1 spinal tapas (BCZ) after the legendary pasta sets up its stomach charges,
+// doubling it to 60 turns and saving the remaining stomach charge for guideColosseumTapas().
 void eatSpinalTapas() {
     item bcz = $item[blood cubic zirconia];
     item tapas = $item[spinal tapas];
@@ -5194,7 +5194,7 @@ void eatSpinalTapas() {
     if (to_int(get_property("legendaryNoodlesStomach")) == 0)
         return;
     int eaten = to_int(get_property("_utsSpinalTapasEaten"));
-    while (eaten < 2 && fullness_limit() - my_fullness() >= 1) {
+    while (eaten < 1 && fullness_limit() - my_fullness() >= 1) {
         if (item_amount(tapas) == 0) {
             item prev = equipped_item($slot[acc3]);
             boolean swapped = !have_equipped(bcz) && equip($slot[acc3], bcz);
@@ -5232,8 +5232,9 @@ void lowIOTMDiet() {
     int pastaHeld;
     foreach it in pasta_prices
         pastaHeld += item_amount(it);
-    int tapasKeep = (available_amount($item[blood cubic zirconia]) > 0 && to_int(get_property("_utsSpinalTapasEaten")) < 2)
-        ? (2 - to_int(get_property("_utsSpinalTapasEaten"))) : 0;
+    int tapasKeep = available_amount($item[blood cubic zirconia]) > 0
+        ? ((to_int(get_property("_utsSpinalTapasEaten")) < 1 ? 1 : 0)
+            + (get_property("_utsColosseumTapasEaten") != "true" ? 1 : 0)) : 0;
     eatLegendPizza(nigiriKeep() + (item_amount($item[Aldebaran sardines]) > 0 ? 2 : 0) + (pastaHeld > 0 ? 1 : 0) + tapasKeep);
     eatPastaAndSardines();
     eatSpinalTapas();
