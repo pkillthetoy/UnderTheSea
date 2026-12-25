@@ -3656,22 +3656,6 @@ int dragonfishKill(int [int] rounds, int [int] cost, int mp, boolean meleeCapped
 }
 
 // ─── EVERFULL DART ────────────────────────────────────────────────────────────
-string perks = get_property("everfullDartPerks");
-boolean bullseyeReady() {
-    int n = count_substring(perks, "25% Better bullseye targeting") + count_substring(perks, "25% better chance to hit bullseyes") + count_substring(perks, "25% More Accurate bullseye targeting");
-    return (n >= 2);
-}
-
-boolean everfullReady(){
-    if (!bullseyeReady())
-        return false;
-    return (contains_text(perks, "You are less impressed by bullseyes")
-            && contains_text(perks, "Bullseyes do not impress you much"))
-        || count_substring(perks, "Bullseyes do not impress you much") >= 2
-        || count_substring(perks, "You are less impressed by bullseyes") >= 2;
-    return true;
-}
-
 void darts() {
     while (to_int(get_property("_dartsLeft")) > 0
         && have_equipped($item[everfull dart holster])
