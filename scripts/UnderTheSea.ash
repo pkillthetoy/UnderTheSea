@@ -690,6 +690,11 @@ string DropsItems;
         int meat = my_meat();
         adv1(loc);
         useSandwormAgua();
+        if (item_amount($item[pocket wish]) > 0) {
+            int wishes = item_amount($item[pocket wish]);
+            put_closet(wishes, $item[pocket wish]);
+            print("Closeted " + wishes + " pocket wish(es) to protect them for the mall.", "blue");
+        }
         string after = advMark(loc);
         advNoopCount = advNoops(advLastMark, before, after, meat, my_meat(), advNoopCount);
         advLastMark = after;
