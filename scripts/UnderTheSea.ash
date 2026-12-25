@@ -1518,10 +1518,12 @@ string DropsItems;
         } else {
             if (available_amount($item[Combat lover's locket]) > 0)
                 equip($slot[acc3], $item[Combat lover's locket]);
-            if (get_property("_photocopyUsed") == "false" && have_item($item[Clan VIP Lounge key]) && (faxbot(mon) || faxbot(mon) || faxbot(mon))){
-                use($item[photocopied monster]);
-                run_combat();
-            } else if ($familiar[chest mimic].experience > 200) {
+            // Fax disabled for now.
+            // if (get_property("_photocopyUsed") == "false" && have_item($item[Clan VIP Lounge key]) && (faxbot(mon) || faxbot(mon) || faxbot(mon))){
+            //     use($item[photocopied monster]);
+            //     run_combat();
+            // }
+            if ($familiar[chest mimic].experience > 200) {
                 if (!contains_text(get_property("mimicEggMonsters"),to_int(mon)))
                     cli_execute("c2t_megg extract " + mon);
                 if (item_amount($item[mimic egg]) == 0)
@@ -2026,7 +2028,7 @@ string DropsItems;
             if (my_familiar() == $familiar[red-nosed snapper])
                 cli_execute("snapper construct");
             tempEquipment("item drop",if_equip($item[legendary seal-clubbing club]) + if_equip($item[McHugeLarge left pole]) + bathysphere($item[toy cupid bow]));
-            summon($monster[black crayon golem]);
+            summon(golemTarget);
         }
     }
 
@@ -2183,7 +2185,7 @@ string DropsItems;
                 if (my_path().id == 0 && to_int(get_property("lassoTrainingCount")) < 20)
                     conditional += "sea cowboy hat,sea chaps,";
 
-                if (get_property("lastCopyableMonster") == "Black Crayon Golem" && to_int(get_property("_backUpUses")) < 7 && available_amount($item[backup camera]) > 0
+                if (get_property("lastCopyableMonster") == to_string(golemTarget) && to_int(get_property("_backUpUses")) < 7 && available_amount($item[backup camera]) > 0
                     && ($location[The Mer-Kin Outpost].turns_spent < 26 || get_property("merkinLockkeyMonster") != ""))
                     conditional += "backup camera,";
                 else if (to_int(get_property("_bczSweatBulletsCasts")) < 9 && !highShiny())

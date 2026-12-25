@@ -9,6 +9,8 @@ import <seedfinder/seedfinder.ash>;
     string CCSStorage = get_property("customCombatScript");
     string mpAutoRecoveryItemsStorage = get_property("mpAutoRecoveryItems");
     int clanID = get_clan_id();
+    // Target monster for Recall Facts / Backup Camera / habitats chain (was Black Crayon Golem).
+    monster golemTarget = $monster[Mer-kin healer];
     if (CCSStorage == "temp") CCSStorage = "default";
     string choice1387Storage = get_property("choiceAdventure1387");
     string choice310Storage = get_property("choiceAdventure310");
@@ -2169,7 +2171,7 @@ void duplicateMonster(monster mob, string page_text) {
     // crayon shavings -- the Shub deleveler), then the unForced sea cow, the
     // sheet-grind monitor, and the diver only on saberless kits, where a
     // doubled kill rolls its whole table twice.
-    boolean wanted = (mob == $monster[Black Crayon Golem] && item_amount($item[crayon shavings]) < 4)
+    boolean wanted = (mob == golemTarget && item_amount($item[crayon shavings]) < 4)
         || (mob == $monster[sea cow] && seaCowNeeded() && !diverHuntActive())
         || (mob == $monster[Mer-kin monitor] && cheatsheetsNeeded())
         || (mob == $monster[unholy diver] && !diverPartsComplete()

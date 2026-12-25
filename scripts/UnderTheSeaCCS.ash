@@ -1198,7 +1198,7 @@ void main(int round, monster mob, string page_text) {
             boolean golemChain = get_property("_monsterHabitatsFightsLeft") == "0"
                 && to_int(get_property("_monsterHabitatsRecalled")) >= 2
                 && to_int(get_property("_backUpUses")) < 7
-                && get_property("lastCopyableMonster") == "Black Crayon Golem"
+                && get_property("lastCopyableMonster") == to_string(golemTarget)
                 && have_equipped($item[backup camera])
                 && ($location[The Mer-Kin Outpost].turns_spent < 24
                     || get_property("merkinLockkeyMonster") != "");
@@ -1209,7 +1209,7 @@ void main(int round, monster mob, string page_text) {
             }
             // An Acorndion fight has no Monodent, so it skips the Sea *dent branches below.
             if (acornPlantFight() && last_monster() != $monster[time cop]
-                && last_monster() != $monster[black crayon golem]) {
+                && last_monster() != golemTarget) {
                 if (last_monster() == $monster[Mer-kin burglar] || last_monster() == $monster[Mer-kin raider])
                     free_run(page_text, false);
                 free_kill(page_text, last_monster() == $monster[mer-kin healer]
@@ -1222,7 +1222,7 @@ void main(int round, monster mob, string page_text) {
                 cleanUp();
                 break;
             }
-            if (last_monster() == $monster[black crayon golem]) {
+            if (last_monster() == golemTarget) {
                 if (get_property("_monsterHabitatsFightsLeft") == "0"
                     && have_effect($effect[everything looks purple]) == 0
                     && to_int(get_property("_monsterHabitatsRecalled")) == 2)
@@ -1244,7 +1244,7 @@ void main(int round, monster mob, string page_text) {
                 if (get_property("_monsterHabitatsFightsLeft") == "0"
                     && to_int(get_property("_monsterHabitatsRecalled")) >= 2
                     && to_int(get_property("_backUpUses")) < 7
-                    && get_property("lastCopyableMonster") == "Black Crayon Golem"
+                    && get_property("lastCopyableMonster") == to_string(golemTarget)
                     && have_equipped($item[backup camera])) {
                     use_skill($skill[Back-Up to your Last Enemy]);
                     run_combat();
@@ -1793,25 +1793,24 @@ void main(int round, monster mob, string page_text) {
     }
 
     // ── Monster-based logic (runs after location logic) ───────────────────────
-    switch (last_monster()) {
-        case $monster[black crayon golem]:
-            if (get_property("_monsterHabitatsFightsLeft") == "0"
-                && to_int(get_property("_monsterHabitatsRecalled")) < 3)
-                use_skill($skill[RECALL FACTS: MONSTER HABITATS]);
-            // trackedMonsters records mafia's own capitalisation, so compare
-            // lowercased rather than guessing at it.
-            if (!contains_text(to_lower_case(get_property("trackedMonsters")),
-                "black crayon golem:mchugelarge slash")) {
-                foreach sk in $skills[Gallapagosian Mating Call, MCHUGELARGE SLASH]
-                    use_if_have_skill(page_text, sk);
-                if (skillOffered(page_text, $skill[Club 'Em Into Next Week]))
-                    use_skill($skill[Club 'Em Into Next Week]);
-            }
-            // In-place summons (the Shub shavings fallback) reach this case
-            // with no location logic to finish the fight; a no-op when a
-            // location case already resolved it.
-            cleanUp();
-            break;
+    if (last_monster() == golemTarget) {
+        if (get_property("_monsterHabitatsFightsLeft") == "0"
+            && to_int(get_property("_monsterHabitatsRecalled")) < 3)
+            use_skill($skill[RECALL FACTS: MONSTER HABITATS]);
+        // trackedMonsters records mafia's own capitalisation, so compare
+        // lowercased rather than guessing at it.
+        if (!contains_text(to_lower_case(get_property("trackedMonsters")),
+            to_lower_case(to_string(golemTarget)) + ":mchugelarge slash")) {
+            foreach sk in $skills[Gallapagosian Mating Call, MCHUGELARGE SLASH]
+                use_if_have_skill(page_text, sk);
+            if (skillOffered(page_text, $skill[Club 'Em Into Next Week]))
+                use_skill($skill[Club 'Em Into Next Week]);
+        }
+        // In-place summons (the Shub shavings fallback) reach this branch
+        // with no location logic to finish the fight; a no-op when a
+        // location case already resolved it.
+        cleanUp();
+    } else switch (last_monster()) {
         case $monster[unholy diver]:
             killDiver(page_text);
             break;
