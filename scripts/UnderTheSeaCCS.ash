@@ -79,7 +79,10 @@ boolean guideBanish(string page_text) {
             buffer acorn = have_skill($skill[Concerto de los Muertos])
                 ? use_skill($skill[Concerto de los Muertos])
                 : use_skill($skill[Chiasso de los Muertos]);
-            if (contains_text(acorn, "Legendary acorn planted")) {
+            string acornText = to_lower_case(create_matcher("<[^>]*>", to_string(acorn)).replace_all(" "));
+            acornText = create_matcher("\\s+", acornText).replace_all(" ");
+            if (contains_text(acornText, "legendary acorn planted")
+                || contains_text(acornText, "no longer appear in this zone")) {
                 markGuideAcornZone(loc);
                 print("Guide acorn: banish planted in " + loc + " on " + mob + ".", "blue");
             } else {

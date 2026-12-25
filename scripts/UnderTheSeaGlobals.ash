@@ -3331,6 +3331,9 @@ string guideWeapon(location loc, boolean sneak) {
         return club + ",";
     if (scales)
         return $item[cozy scimitar] + ",";
+    if (acornGuideBanishPossible() && !batterUpPossible() && !acornGuideZoneDone(loc)
+        && batterUpPending(loc) && can_equip($item[legendary acorndion]))
+        return $item[legendary acorndion] + ",";
     return "";
 }
 
