@@ -4702,7 +4702,7 @@ guidePull [int] guidePulls = {
     new guidePull($items[hardened slime belt, six-rainbow shield], true, "Elemental resistance."),
     new guidePull($items[Pocket Square of Loathing], true, "Elemental resistance, worth 10+ turns in the pearl zones."),
     new guidePull($items[1\,970 carat gold], true, "Meat."),
-    new guidePull($items[bottle of Lambada Lambic], true, "Item drop for the Coral Corral, and ~19 adventures."),
+    new guidePull($items[roasted vegetable of Jarlsberg, bottle of Lambada Lambic], true, "Item drop for the Coral Corral (+100% for 20 turns)."),
     new guidePull($items[Mer-kin sneakmask], true, "Noncombat rate."),
     new guidePull($items[peppermint parasol], true, "Free runaways, ~9 turns saved."),
     new guidePull($items[lodestone], true, "Saves 5 turns."),

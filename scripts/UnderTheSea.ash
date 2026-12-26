@@ -2570,9 +2570,10 @@ string DropsItems;
             print("Couldn't use the " + drops + ".", "red");
         item veg = $item[roasted vegetable of Jarlsberg];
         item lambic = $item[bottle of Lambada Lambic];
-        if (have_effect($effect[Dancin' Drunk]) + have_effect($effect[Wizard Sight]) == 0
-            && item_amount(veg) + item_amount(lambic) > 0) {
-            if (item_amount(veg) > 0 && fullness_limit() - my_fullness() >= veg.fullness) {
+        if (have_effect($effect[Dancin' Drunk]) + have_effect($effect[Wizard Sight]) == 0) {
+            if (item_amount(veg) + item_amount(lambic) == 0) {
+                abort("Missing Coral Corral +100% item drop consumable: neither " + veg + " nor " + lambic + " found.");
+            } else if (item_amount(veg) > 0 && fullness_limit() - my_fullness() >= veg.fullness) {
                 if (!eatsilent(1, veg))
                     print("Couldn't eat the " + veg + ".", "red");
             } else if (item_amount(lambic) > 0 && inebriety_limit() - my_inebriety() >= lambic.inebriety) {
