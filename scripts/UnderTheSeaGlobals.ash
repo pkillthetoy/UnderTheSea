@@ -3695,6 +3695,7 @@ void trainset() {
         + "&slot%5B5%5D=" + slots[5]
         + "&slot%5B6%5D=" + slots[6]
         + "&slot%5B7%5D=" + slots[7]);
+    set_property("_utsTrainsetState", "resists");
 }
 
 // Original autosell-item trainset layout, used after all 5 unblemished pearls are held.
@@ -3719,6 +3720,7 @@ void trainsetOriginal() {
         + "&slot%5B5%5D=" + slots[5]
         + "&slot%5B6%5D=" + slots[6]
         + "&slot%5B7%5D=" + slots[7]);
+    set_property("_utsTrainsetState", "original");
 }
 
 // ─── LEPRECONDO ───────────────────────────────────────────────────────────────
@@ -5757,6 +5759,60 @@ boolean oneDrunkNow(boolean held, boolean levelMet, int liverFree, int keep, boo
 
 // More adventures at zero on the low IOTM route: the legend pizza, kelp pucks, Ocean-Touched Rum once
 // Yog-Urt is down, then an Alewife Ale on liver left over.
+// Out-of-adventures fallback: cast Perfect Freeze (if owned and unused) and craft/drink
+// any Perfect cocktail using booze already in inventory (e.g. from the Model Train Set).
+boolean tryPerfectFreezeCocktail() {
+    if (inebriety_limit() - my_inebriety() < 3)
+        return false;
+    item [item] perfectBoos = {
+        $item[perfect old-fashioned]: $item[bottle of whiskey],
+        $item[perfect negroni]: $item[bottle of gin],
+        $item[perfect dark and stormy]: $item[bottle of rum],
+        $item[perfect paloma]: $item[bottle of tequila],
+        $item[perfect cosmopolitan]: $item[bottle of vodka],
+        $item[perfect mimosa]: $item[boxed wine],
+    };
+    item chosen = $item[none];
+    foreach cocktail in perfectBoos {
+        if (item_amount(cocktail) > 0) {
+            chosen = cocktail;
+            break;
+        }
+    }
+    if (chosen == $item[none]) {
+        item ice = $item[perfect ice cube];
+        item base = $item[none];
+        foreach cocktail, booze in perfectBoos {
+            if (item_amount(booze) > 0) {
+                chosen = cocktail;
+                base = booze;
+                break;
+            }
+        }
+        if (chosen == $item[none])
+            return false;
+        if (item_amount(ice) == 0 && have_skill($skill[Perfect Freeze])
+            && get_property("_perfectFreezeUsed") != "true") {
+            if (!use_skill(1, $skill[Perfect Freeze]))
+                print("Couldn't cast Perfect Freeze.", "red");
+        }
+        if (item_amount(ice) == 0 || item_amount(base) == 0)
+            return false;
+        if (!create(1, chosen)) {
+            print("Couldn't craft " + chosen + " from " + base + ".", "red");
+            return false;
+        }
+    }
+    if (my_level() < chosen.levelreq)
+        return false;
+    odeUp();
+    if (!drink(1, chosen)) {
+        print("Couldn't drink " + chosen + ".", "red");
+        return false;
+    }
+    return true;
+}
+
 boolean lowIOTMTopUp() {
     int before = my_adventures();
     int keep = nigiriKeep();
@@ -5787,6 +5843,8 @@ boolean lowIOTMTopUp() {
         if (!drink(1, ale))
             print("Couldn't drink the " + ale + ".", "red");
     }
+    if (my_adventures() == before)
+        tryPerfectFreezeCocktail();
     // The room nigiriKeep() holds goes to sushi once nothing else gave adventures.
     if (my_adventures() == before)
         guideSushi(fullness_limit() - my_fullness());

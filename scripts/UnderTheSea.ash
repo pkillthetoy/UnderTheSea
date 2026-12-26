@@ -432,9 +432,11 @@ string DropsItems;
             useAutumnaton();
         if (to_int(get_property("_universeCalculated")) < min(2, to_int(get_property("skillLevel144"))) && (reverse_numberology() contains 69))
             cli_execute("numberology 69");
-        if (to_int(get_property("trainsetPosition")) >= to_int(get_property("lastTrainsetConfiguration")) + 42) {
+        string wantTrainset = item_amount($item[unblemished pearl]) >= 5 ? "original" : "resists";
+        if (get_property("_utsTrainsetState") != wantTrainset
+            && to_int(get_property("trainsetPosition")) >= to_int(get_property("lastTrainsetConfiguration")) + 42) {
             visit_url("campground.php?action=workshed");
-            if (item_amount($item[unblemished pearl]) >= 5)
+            if (wantTrainset == "original")
                 trainsetOriginal();
             else
                 trainset();
@@ -4750,7 +4752,8 @@ string DropsItems;
             if (pearlsHeld() < 5)
                 print("No pearl zone left to finish today, with " + pearlsHeld() + " of 5 unblemished pearls.", "red");
         }
-        if (pearlsHeld() >= 5 && to_int(get_property("trainsetPosition")) >= to_int(get_property("lastTrainsetConfiguration")) + 42) {
+        if (pearlsHeld() >= 5 && get_property("_utsTrainsetState") != "original"
+            && to_int(get_property("trainsetPosition")) >= to_int(get_property("lastTrainsetConfiguration")) + 42) {
             visit_url("campground.php?action=workshed");
             trainsetOriginal();
         }
