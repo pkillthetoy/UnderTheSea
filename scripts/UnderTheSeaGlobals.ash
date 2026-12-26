@@ -5817,6 +5817,10 @@ boolean lowIOTMTopUp() {
     int before = my_adventures();
     int keep = nigiriKeep();
     eatLegendPizza(keep);
+    if (my_adventures() == before)
+        tryPerfectFreezeCocktail();
+    if (my_adventures() > before)
+        return true;
     if (fullness_limit() - my_fullness() - keep >= 2) {
         if (item_amount($item[kelp puck]) == 0 && item_amount($item[sand penny]) >= 30 + guidePennyReserve(true)
             && !buy($coinmaster[Wet Crap For Sale], 1, $item[kelp puck]))
@@ -5843,8 +5847,6 @@ boolean lowIOTMTopUp() {
         if (!drink(1, ale))
             print("Couldn't drink the " + ale + ".", "red");
     }
-    if (my_adventures() == before)
-        tryPerfectFreezeCocktail();
     // The room nigiriKeep() holds goes to sushi once nothing else gave adventures.
     if (my_adventures() == before)
         guideSushi(fullness_limit() - my_fullness());
